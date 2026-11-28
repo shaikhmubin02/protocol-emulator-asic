@@ -72,8 +72,12 @@ instead of 10 ms, which the device sees after 4 us; key polls 200 us apart inste
   to a uio pad, and `docs/isa.md` now says so.
 - My JTAG monitor's first output format could not be decoded: data words could have bit 15 set,
   the same bit that marks the end of a scan. Data words now carry 15 bits.
-- USB: only engines 0 and 1 have a fabric and a CRC unit, which I had forgotten until I planned
-  a third USB engine. The device is two engines.
+- USB: I planned the device believing that only engines 0 and 1 have a fabric and a CRC unit,
+  as a comment in `hw/src/chip.ml` still says from before all four engines were made full. All
+  four have them; a test now configures each one (`test_chip_lockstep.ml`, "host-written fabric
+  and CRC configuration reaches every engine"). The device is two engines because one engine has
+  too few registers to receive, decide and send; the belief only ruled out a third USB engine,
+  which the device does not need.
 - USB: the TX idle bit in BSTAT is already set right after the tick that sends the last bit,
   so my first ACK ended one bit early. Every packet now ends with a 1-bit word behind its last
   real one, which the program never shows: when the shifter takes it, the program knows the

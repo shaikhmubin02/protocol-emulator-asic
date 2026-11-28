@@ -277,6 +277,61 @@ let%expect_test "host-written fabric and CRC configuration reaches the engine" =
   [%expect {| CRC after 3 bytes: ec691b54 |}]
 ;;
 
+(* The same on each of the four engines: every engine has a fabric and a CRC unit (Chip.n_full),
+   and the host reaches each one's configuration through its own region 1. The chip model checks
+   the pins every cycle, so the fabric's line output is checked too, not just the CRC. *)
+let%expect_test "host-written fabric and CRC configuration reaches every engine" =
+  let program =
+    Array.to_list
+      (Result.ok_or_failwith
+         (Asm.assemble
+            {|
+      ldi  r1, 0x07
+      ldih r1, 0x0d        ; txcfg: 8 bits, LSB first, pin 8, through the fabric, idle high
+      csrw txcfg, r1
+      ldi  r1, 0x0e
+      ldih r1, 0x02        ; fabctl: line = element 7, hold = element 0, hold on
+      csrw fabctl, r1
+      csrwi crcctl, 1      ; CRC on, fed by the TX bits
+      csrwi baud, 3
+      crci
+      ben  1
+      ldi  r0, 0xff
+      tx   r0
+      ldi  r0, 0x81
+      tx   r0
+      ldi  r0, 0x3f
+      tx   r0
+      dly  255
+      csrr r2, crc_lo
+      csrr r3, crc_hi
+      halt
+|}))
+  in
+  let fabric = Array.to_list (Bitstream.usb_tx ~n_le:Model.n_le) in
+  let words =
+    fabric @ List.init (16 - List.length fabric) ~f:(fun _ -> 0) @ [ 0x04C1_1DB7; 0xFFFF_FFFF ]
+  in
+  for e = 0 to 3 do
+    let t = H.create () in
+    ignore (attach ~seed:e t : Chip_model.t);
+    H.write t (H.program e 0) program;
+    H.write t (H.config e ~word:0 ~half:0) (List.concat_map words ~f:(fun w -> [ w land 0xffff; w lsr 16 ]));
+    H.write t (H.owner 8) [ 4 lor e ];
+    H.run t (1 lsl e);
+    H.cycles t 800;
+    match H.read t (H.reg e 2) 2 with
+    | [ lo; hi ] -> printf "engine %d: CRC after 3 bytes %04x%04x\n" e hi lo
+    | _ -> assert false
+  done;
+  [%expect {|
+    engine 0: CRC after 3 bytes ec691b54
+    engine 1: CRC after 3 bytes ec691b54
+    engine 2: CRC after 3 bytes ec691b54
+    engine 3: CRC after 3 bytes ec691b54
+    |}]
+;;
+
 let%expect_test "whole chip against the chip model, with random debug traffic" =
   let seeds = 16 in
   for seed = 1 to seeds do

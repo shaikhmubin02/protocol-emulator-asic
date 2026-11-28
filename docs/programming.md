@@ -16,7 +16,7 @@ every instruction; the two example programs here are in `hw/firmware/examples` a
 | Time | a 32-bit cycle counter shared by all engines (`TIME_LO`, `TIME_HI`) |
 | Host | a mailbox of two words each way (`PUSH`, `PULL`), 8 event flags shared by all engines |
 | Bit engine | a baud generator and shift registers that send and receive words on their own |
-| Engines 0 and 1 only | an 8-element LUT fabric for line coding, and a CRC unit of up to 32 bits |
+| Fabric and CRC | an 8-element LUT fabric for line coding, and a CRC unit of up to 32 bits, in every engine |
 
 ## The rules of time
 
@@ -115,7 +115,7 @@ blocking either: 37 words in all. The baud generator has a fraction, so 115200 b
 
 ## Line coding in the fabric
 
-Engines 0 and 1 have a fabric of 8 elements between the shift registers and the pins. Each element
+Every engine has a fabric of 8 elements between the shift registers and the pins. Each element
 is a 4-input LUT with a flop; its inputs pick from the bit being sent, the sample being received,
 a bit the program sets, element 0's output, its own flop and its neighbours' flops. Roles say which
 element drives the line, which one holds a bit back (to insert a stuffed bit), which one gives the
@@ -171,6 +171,6 @@ Linux software, and `test/` drives the chip only through its pins with cocotb.
 
 `docs/post-freeze/results.md` has every protocol written after the RTL freeze, with what went
 wrong on the way. The limits to keep in mind: 256 words a program (the USB receiver uses 253), 8
-registers, the fabric and CRC unit on engines 0 and 1 only, and a host that moves about one word
+registers, and a host that moves about one word
 per 450 to 700 cycles over SPI, so a protocol whose data must come from the host faster than that
 needs it buffered on the chip.
