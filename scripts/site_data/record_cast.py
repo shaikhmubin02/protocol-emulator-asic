@@ -27,7 +27,9 @@ def record(out, shown, cmd):
     if pid == 0:
         os.execvp(cmd[0], cmd)
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", HEIGHT, WIDTH, 0, 0))
-    start = time.time()
+    # the wall clock can step (WSL resyncs it), so event times come from a monotonic clock
+    wall = time.time()
+    start = time.monotonic()
     events = [[0.0, "o", f"$ {shown}\r\n"]]
     pending = b""
     while True:
@@ -53,14 +55,14 @@ def record(out, shown, cmd):
             except UnicodeDecodeError:
                 continue
             if text:
-                events.append([round(time.time() - start, 6), "o", text])
+                events.append([round(time.monotonic() - start, 6), "o", text])
             pending = pending[cut:]
             break
     try:
         _, status = os.waitpid(pid, 0)
     except ChildProcessError:
         status = 0
-    header = {"version": 2, "width": WIDTH, "height": HEIGHT, "timestamp": int(start),
+    header = {"version": 2, "width": WIDTH, "height": HEIGHT, "timestamp": int(wall),
               "title": shown, "env": {"TERM": "xterm-256color", "SHELL": "/bin/bash"}}
     with open(out, "w") as f:
         f.write(json.dumps(header) + "\n")

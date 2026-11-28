@@ -21,6 +21,17 @@ engine_proves() {  # property file
     " > /dev/null 2>&1
 }
 
+props_proves() {  # property file: formal/engine_props.sv, proved as scripts/prove.sh does
+    yosys -q -p "
+        read_verilog -sv $v
+        read_verilog -formal formal/sram_any.v formal/latch_any.v
+        read_verilog -formal -sv -DENGINE=engine $1
+        hierarchy -top engine_props
+        proc; flatten; async2sync; opt_clean
+        sat -tempinduct -prove-asserts -set-assumes -set-init-zero -maxsteps 4 -verify
+    " > /dev/null 2>&1
+}
+
 chip_proves() {  # property file
     local ties=""
     for e in 0 1 2 3; do
@@ -59,6 +70,13 @@ check() {  # kind name file from to
         echo "$2: fails, as it should"
     fi
 }
+
+P=engine_props.sv
+check props own_out    $P 'assert (((out ^ last_out) \& ~last_owned) == 0);' 'assert (((out ^ last_out) \& last_owned) == 0);'
+check props own_oe     $P 'assert (((oe ^ last_oe) \& ~last_owned) == 0);' 'assert (((oe ^ last_oe) \& last_owned) == 0);'
+check props stopped    $P 'if (steady \&\& !last_run) assert (out == 0 \&\& oe == 0);' 'if (steady \&\& last_run) assert (out == 0 \&\& oe == 0);'
+check props inbox      $P 'assert (inbox_count != 3);' 'assert (inbox_count != 2);'
+check props outbox     $P 'assert (outbox_count != 3);' 'assert (outbox_count != 2);'
 
 T=timing_props.sv
 check engine pin_value  $T 'assert (out\[l_pin_p\] == l_pin_out' 'assert (out[l_pin_p] != l_pin_out'

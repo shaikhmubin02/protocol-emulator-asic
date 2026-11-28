@@ -3,7 +3,8 @@
 # Uses only Yosys's built-in SAT solver.
 #   formal/engine_props.sv  pin ownership, a stopped engine drives nothing, mailbox bounds
 #   formal/timing_props.sv  the cycle count of every instruction, pin-write latency, the exact
-#                           finish cycle of waits, the debugger's same-cycle stop
+#                           finish cycle of waits (waits on the baud tick and on a capture edge:
+#                           only that they never add a cycle), the debugger's same-cycle stop
 #   formal/chip_props.sv    the chip around the engines (engines replaced by free outputs):
 #                           pads, one owner per pin, breakpoint fan-out, shared time and flags
 #   scripts/prove.sh [verilog]   (default: src/pemu.v)

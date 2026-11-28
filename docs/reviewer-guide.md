@@ -14,7 +14,7 @@ from the repository root unless they say otherwise.
 | Every wait moves on in exactly the cycle after its condition holds, never earlier, or times out with T set | `timing_props.sv` property 13 | `bash scripts/prove.sh` |
 | A SIG in one engine at cycle t is seen by every engine at t+1 | `chip_props.sv` | `bash scripts/prove.sh` |
 | All engines see the same cycle counter, and it counts every cycle | `chip_props.sv` | `bash scripts/prove.sh` |
-| None of the assertions above holds vacuously | 18 copies of the property files, each with one assertion broken on purpose; every copy must fail | `bash scripts/prove_teeth.sh` |
+| The proofs do not hold vacuously | 23 copies of the property files, each with one assertion broken on purpose (every engine assertion, and 18 of the timing and chip assertions); every copy must fail | `bash scripts/prove_teeth.sh` |
 
 ## Isolation and safety
 
@@ -37,7 +37,7 @@ from the repository root unless they say otherwise.
 |---|---|---|
 | The engine RTL equals the separately written cycle-accurate model every cycle | lockstep on random programs (with and without random debug commands) and on every firmware (`hw/test/test_lockstep.ml`) | `cd hw && dune build @runtest` |
 | The whole chip equals the chip model at its pins every cycle | random programs on all four engines, random pin owners and host traffic over SPI (`hw/test/test_chip_lockstep.ml`) | `cd hw && dune build @runtest` |
-| The tests catch bugs put into the RTL on purpose | 497 mutants (one operator or constant changed each) built and run against the lockstep tests and the proofs: 477 caught at once, 9 gaps found and closed with new tests, 11 argued to change nothing visible, 0 open (`docs/mutation.md`) | `python3 scripts/mutate.py run --sample 20` |
+| The tests catch bugs put into the RTL on purpose | 497 mutants (one operator or constant changed each) built and run against the lockstep tests and the proofs: 477 caught at once, 9 survivors exposing 5 gaps that new tests now close, 11 argued to change nothing visible, 0 open (`docs/mutation.md`) | `python3 scripts/mutate.py run --sample 20` |
 | The ALU matches the instruction set for every input; each fabric configuration computes what it is meant to | SAT proofs (`hw/test/test_alu_proof.ml`, `hw/test/test_bitstream_proof.ml`) | `cd hw && dune build @runtest` |
 
 ## Protocols

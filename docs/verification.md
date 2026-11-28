@@ -64,10 +64,11 @@ covers every program. The properties are in `formal/engine_props.sv`, `formal/ti
 engine proof, and the proof of the chip with the four engines replaced by outputs that can do
 anything. Neither is one proof of the whole chip.
 
-**Every assertion has a broken copy.** A proof that holds vacuously is worse than no proof.
-`scripts/prove_teeth.sh` builds 18 copies of the property files, each with one assertion broken on
-purpose (an expectation flipped, or a needed condition dropped). All 18 must fail to prove, and
-they do. Separately, five timing bugs planted in the RTL (a host write that pauses a delay, a delay
+**Broken copies of the properties.** A proof that holds vacuously is worse than no proof.
+`scripts/prove_teeth.sh` builds 23 copies of the property files, each with one assertion broken on
+purpose (an expectation flipped, or a needed condition dropped): every assertion of
+`engine_props.sv`, and 18 of the timing and chip assertions. All 23 must fail to prove, and they
+do. Separately, five timing bugs planted in the RTL (a host write that pauses a delay, a delay
 one cycle too long, and so on) each make the timing proof fail.
 
 **A real story.** The chip proof once failed with a counterexample whose printed values satisfied

@@ -203,7 +203,7 @@ let ws2812_frames =
   ]
 ;;
 
-let%expect_test "ws2812.s drives an LED chain (a protocol the chip wasn't designed for)" =
+let%expect_test "ws2812.s drives an LED chain" =
   let prog = load "ws2812.s" in
   let m = Model.create prog in
   let leds = Ws2812.create ~n:8 ~ns_per_cycle:20 in
@@ -247,7 +247,7 @@ let onewire_run ?device ~cycles commands =
   prog, Host.received host
 ;;
 
-let%expect_test "onewire.s reads a device's ROM ID (another protocol it wasn't designed for)" =
+let%expect_test "onewire.s reads a device's ROM ID" =
   printf "CRC-8 of the example in Maxim's app note 27: %02X\n"
     (crc8 [ 0x02; 0x1C; 0xB8; 0x01; 0x00; 0x00; 0x00 ]);
   let dev =

@@ -67,8 +67,8 @@ separately in OCaml, and most of the testing compares the two:
   with a separate model of the chip, while a test host drives the SPI port.
 - Mutation testing (`docs/mutation.md`): every one-operator or one-constant change to the RTL
   source, 497 of them, built and run against the lockstep tests and the proofs. 477 were caught
-  at once; the 20 others showed 9 gaps in the tests, each now closed by a test that catches it,
-  and 11 changes nothing a program or the host can see, each argued.
+  at once; of the 20 others, 9 exposed 5 gaps in the tests, each gap now closed by a test that
+  catches it, and 11 change nothing a program or the host can see, each argued.
 - Proofs with a SAT solver: the ALU against the instruction set for every input, and the LUT
   fabric configurations against what they are meant to compute.
 - Induction proofs on the generated Verilog (`formal/`, `scripts/prove.sh`): for any program,
