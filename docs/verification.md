@@ -32,7 +32,7 @@ times without seeing it.
 not trust it. Coverage counts showed that random programs barely touched the bit engine. Later,
 "driven pin-cycles" was 0 in 16 seeds. Both were holes in the stimulus, fixed with structured
 programs, and the tests now print their coverage counts (for example, over 600,000 random cycles:
-3,175 bits sent, 2,634 words received, 67,555 CRC steps) so that a quiet result can be judged.
+4,732 bits sent, 2,545 words received, 69,698 CRC steps) so that a quiet result can be judged.
 
 **What it does not cover.** Two models can share a misreading of the manual: lockstep shows the
 RTL equals the model, not that the model is right. Sections 4, 5 and 8 bring in other readings of
@@ -47,7 +47,7 @@ exists.
 **Claim.** For any program, any host behaviour, any pin values and any behaviour of the other
 engines:
 
-- an engine never changes a pin it does not own, and a stopped engine drives nothing;
+- an engine never changes a pin it does not own, and an engine whose run bit is 0 drives nothing;
 - the two-word mailboxes never overflow;
 - every instruction takes exactly the cycles `docs/isa.md` section 2 says: 1 cycle for most,
   1 + n for a delay of n, and a wait moves on in the cycle after its condition holds;
@@ -68,21 +68,21 @@ anything. Neither is one proof of the whole chip.
 `scripts/prove_teeth.sh` builds 23 copies of the property files, each with one assertion broken on
 purpose (an expectation flipped, or a needed condition dropped): every assertion of
 `engine_props.sv`, and 18 of the timing and chip assertions. All 23 must fail to prove, and they
-do. Separately, five timing bugs planted in the RTL (a host write that pauses a delay, a delay
-one cycle too long, and so on) each make the timing proof fail.
+do. During development, five timing bugs planted in the RTL (a host write that pauses a delay, a
+delay one cycle too long, and so on) each made the timing proof fail; that check is not kept as a
+script, but the 497 mutants of section 9 also run against the proofs.
 
 **A real story.** The chip proof once failed with a counterexample whose printed values satisfied
 every assertion. Both causes were in my script: `setundef -anyseq` ran before the ties and gave
 harness wires a second, free driver, and `connect -set` first unsets its target, which left a net
-undriven. Yosys `check` found it. The script now also checks that the only undriven nets left are
-the 16 engine outputs.
+undriven. Yosys `check` found it.
 
 **What it does not cover.** Waits on the baud tick and on a capture edge are proved never to add a
 cycle, but their exact finish cycle is not, because their condition is inside the bit engine. The
 statements are about time and pins, not about what a program computes.
 
 **Command.** `bash scripts/prove.sh`, then `bash scripts/prove_teeth.sh`. **To make it fail:**
-edit a Hardcaml operator, regenerate `src/pemu.v`, and run `prove.sh`.
+edit a Hardcaml operator, regenerate `src/pemu.v` (`cd hw && dune build && ./_build/default/bin/generate.exe chip > ../src/pemu.v`), and run `prove.sh`.
 
 ## 3. SAT proofs of the ALU and of every fabric configuration
 
@@ -110,7 +110,7 @@ bit engine's timing around the fabric.
 written from the protocol's specification, not from my firmware.
 
 **Why to believe it.** The models are in `hw/test/*_node.ml`, `test_protocols.ml`,
-`test_targets.ml`, `test_ethernet.ml` and `usb_host.ml`: an I2C EEPROM that stretches the clock, a
+`test_targets.ml`, `test_ethernet.ml`, `devices.ml`, `dali_gear.ml` and `usb_host.ml`: an I2C EEPROM that stretches the clock, a
 wired-AND CAN bus with CRC-15 and stuffing, a USB host written from USB 2.0, checkers for the
 timing limits of each standard. The firmware runs on the engine RTL in lockstep with the model
 while this happens. Where two ends make sense, two engines run them against each other.
@@ -124,9 +124,10 @@ already set after the tick that sends the last bit (fixed in firmware). What I g
 post-freeze protocol is in `docs/post-freeze/results.md`.
 
 **What it does not cover.** These models are mine, from specifications I read. They are not other
-implementations or real devices. Some tests run time scaled down to keep lockstep short (DALI, NEC
-and RC-5 100 times, LIN, HDMI-CEC and 1-Wire 10 times); their recordings are written with the real
-timing.
+implementations or real devices. Some tests run time scaled down to keep lockstep short (DALI, NEC,
+RC-5 and AX.25 100 times, LIN, HDMI-CEC and 1-Wire 10 times); their recordings are written with
+the real timing. The S/PDIF pin-level test runs 5 times slower instead, because the host port
+cannot feed it at the real rate.
 
 **Command.** `cd hw && dune build @runtest`. **To make it fail:** change a constant in a firmware
 file, for example a baud rate.
@@ -163,7 +164,8 @@ gives the same results as the RTL.
 a board would: four protocols running at once against Python device models, the debugger's
 same-cycle stop, and four protocols written after the freeze (CAN receive, the JTAG TAP, DMX512,
 S/PDIF). All 10 pass on the RTL. On the netlist, the gate-level job of the signing-off gds run
-passed the 6 that existed then, and the 4 post-freeze tests pass on the same netlist locally, with
+ran the 6 that existed then and they passed (5 on the netlist; the power-up test is skipped at
+gate level), and the 4 post-freeze tests pass on the same netlist locally, with
 the same results as on the RTL.
 
 **What it does not cover.** The gate-level simulation has no delays, so it is not a timing check;
@@ -195,7 +197,8 @@ sides fixed it.
 them. Equivalence is about function, not timing.
 
 **Command.** `bash scripts/equiv/run.sh <netlist.v> <stdcell.v>` (13 minutes, 3 GB) and
-`bash scripts/equiv/lockstep/run.sh <netlist.v> <stdcell.v>`. **To make it fail:** change one gate
+`bash scripts/equiv/lockstep/run.sh <netlist.v> <stdcell.v> 1 16 5000000` (first seed, seeds,
+cycles a seed: the 80.1 million cycles). **To make it fail:** change one gate
 in the netlist file.
 
 ## 8. Unmodified Linux software on the other end
@@ -247,8 +250,8 @@ passes, and "did not compile" is reported apart from "not caught".
 wrong idea shared by the RTL and the model, or errors in firmware. "Harmless" is my argument, not a
 proof.
 
-**Command.** `python3 scripts/mutate.py run --sample 20` (about 70 s a mutant; all 497 take about
-7 hours). **To make it fail:** weaken a test, and the mutants it caught survive.
+**Command.** `python3 scripts/mutate.py run --sample 20` (about 70 s a mutant; all 497 took
+9.4 hours). **To make it fail:** weaken a test, and the mutants it caught survive.
 
 ## The layers on one page
 
@@ -260,9 +263,9 @@ proof.
 | 4. Models of the other end | firmware errors at the pins, timing limits | my own misreading of a specification | `cd hw && dune build @runtest` |
 | 5. sigrok decoders | disagreement with an outside reading (60 of 60 agree) | edge placement; protocols with no decoder | `bash scripts/sigrok_check.sh` |
 | 6. cocotb, RTL and netlist | host port and pins, the netlist | timing (no delays) | `cd test && make` |
-| 7. RTL vs netlist | a netlist that differs: 7,059 of 7,203 points proved, 80.1 million cycles equal | the 144 FIFO head points are tested, not proved | `bash scripts/equiv/run.sh` |
+| 7. RTL vs netlist | a netlist that differs: 7,059 of 7,203 points proved, 80.1 million cycles equal | the 144 points at the mailbox FIFO heads and in the host's read data are tested, not proved | `bash scripts/equiv/run.sh` |
 | 8. Linux software | protocols as real software uses them | hardware, real pads and hosts | `sudo bash sim/demo_usb.sh` |
-| 9. Mutation | gaps in layers 1 to 3 (497: 9 found and closed, 11 argued, 0 open) | wrong ideas; firmware errors | `python3 scripts/mutate.py run` |
+| 9. Mutation | gaps in layers 1 to 3 (497: 9 survivors exposed 5 gaps, now closed; 11 argued; 0 open) | wrong ideas; firmware errors | `python3 scripts/mutate.py run` |
 
 ## What none of this covers
 
@@ -271,7 +274,8 @@ proof.
 - Timing closure: it comes from the flow's static timing analysis.
 - A misreading of a specification shared by my model, my tests and me. The decoders and the Linux
   software are my defence, and they cover some protocols, not all.
-- The 144 FIFO head points of the netlist check: tested, not proved.
+- The 144 points of the netlist check at the mailbox FIFO heads and in the host's read data: tested,
+  not proved.
 
 The hardware has not changed since the freeze tag `rtl-freeze-2026-11-26`;
 `bash scripts/check_freeze.sh` compares the sources, the flow settings and the regenerated Verilog

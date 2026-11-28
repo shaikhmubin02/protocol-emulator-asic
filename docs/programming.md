@@ -23,8 +23,8 @@ every instruction; the two example programs here are in `hw/firmware/examples` a
 Every instruction takes 1 cycle, except a delay of n (1 + n cycles) and a wait, which moves on in
 the cycle after its condition holds. A pin write in cycle k is on the pad from cycle k+1. An input
 is seen 2 cycles after it changes on the pad. Nothing outside an engine can stall it. These rules
-are proved for any program (`formal/timing_props.sv`), so the timing of a program can be worked
-out from the program alone.
+are proved for any program (`formal/timing_props.sv`, with the limits in `docs/isa.md` section 2),
+so the timing of a program can be worked out from the program and what it waits for.
 
 The usual way to use them is a deadline: keep the time of the next edge in a register, add the
 period to it, and `wait time` on it. Then the period does not depend on which way the code
@@ -111,7 +111,7 @@ send: pull r0              ; a byte from the host
 
 The real file also receives, from the same bit engine, and services both directions without
 blocking either: 37 words in all. The baud generator has a fraction, so 115200 baud at 50 MHz is
-434 + 8/256 cycles a bit.
+434 + 7/256 cycles a bit.
 
 ## Line coding in the fabric
 
@@ -172,5 +172,6 @@ Linux software, and `test/` drives the chip only through its pins with cocotb.
 `docs/post-freeze/results.md` has every protocol written after the RTL freeze, with what went
 wrong on the way. The limits to keep in mind: 256 words a program (the USB receiver uses 253), 8
 registers, and a host that moves about one word
-per 450 to 700 cycles over SPI, so a protocol whose data must come from the host faster than that
+per 450 to 700 cycles over SPI when it reads the status before each write (a frame of many words
+moves one every 128 cycles), so a protocol whose data must come from the host faster than that
 needs it buffered on the chip.

@@ -26,7 +26,7 @@ of protocols I did not plan: [docs/post-freeze/pool.md](docs/post-freeze/pool.md
 
 Firmware in `hw/firmware`, each one tested against a model of the device on the other end:
 
-- UART, 8N1 full duplex, any baud rate (tested at 9600 and 115200)
+- UART, 8N1 full duplex, the bit time set in cycles and 1/256 cycles (tested at 9600 and 115200 baud)
 - SPI controller and SPI target, all four modes
 - I2C controller and I2C target at 100 and 400 kHz with clock stretching, checked against the
   timing table in the I2C spec
@@ -42,10 +42,10 @@ Each engine also has a small LUT fabric and a CRC unit for bit-level coding; USB
 use them, and any engine can run them.
 
 After the RTL freeze (tag `rtl-freeze-2026-11-26`) the hardware stays as it is, and new protocols
-are firmware and fabric configurations only: CAN 2.0 receive and transmit, HDLC, DALI, MIDI,
+are firmware and fabric configurations only: CAN 2.0A receive and transmit, HDLC, DALI, MIDI,
 DMX512, LIN with an auto-baud responder, a JTAG TAP, controller and monitor, an SWD host, S/PDIF
 transmit (biphase-mark, a coding the chip was not designed with, done in the fabric), NEC and
-RC-5 infrared, Wiegand, PS/2 keyboard and host, Modbus RTU, HDMI-CEC, AX.25 packet radio
+RC-5 infrared, Wiegand, PS/2 keyboard and host, Modbus RTU, HDMI-CEC, DShot, AX.25 packet radio
 (APRS) with Bell 202 audio on three engines, and a USB low-speed keyboard on two engines that a
 host written from the USB 2.0 specification enumerates and reads key presses from (with a PS/2
 keyboard on a third engine, the chip is a PS/2-to-USB keyboard adapter). `docs/post-freeze/results.md` has each one next to
@@ -72,26 +72,28 @@ separately in OCaml, and most of the testing compares the two:
 - Proofs with a SAT solver: the ALU against the instruction set for every input, and the LUT
   fabric configurations against what they are meant to compute.
 - Induction proofs on the generated Verilog (`formal/`, `scripts/prove.sh`): for any program,
-  an engine never changes a pin it doesn't own, a stopped engine drives nothing, and the
+  an engine never changes a pin it doesn't own, an engine whose run bit is 0 drives nothing, and the
   mailboxes never overflow.
 - A timing proof on the same Verilog (`formal/timing_props.sv`): every instruction takes
   exactly the cycles the instruction set says, whatever the host, the pins and the other engines
   do. One cycle for most instructions, 1 + n for a delay of n, and a wait moves on in the cycle
   after it sees its pin. Apart from the debugger, nothing outside an engine can stall it, so a program's timing can be
-  worked out from the program alone. Five timing bugs planted on purpose (a host write that
-  pauses a delay, a delay one cycle too long, and so on) each make the proof fail.
+  worked out from the program and what it waits for. During development, five timing bugs planted
+  on purpose (a host write that pauses a delay, a delay one cycle too long, and so on) each made
+  the proof fail.
   The same proof also covers: a PIN write reaches the engine's output register exactly one cycle
   later (unless the bit engine is driving that pin), a pin changes only when the program or the
   bit engine writes it, every kind of wait moves on exactly in the cycle after its condition
-  holds (or times out, which sets T), and a breakpoint stops its engine and every engine joined
+  holds (or times out, which sets T; for waits on the baud tick and on a capture edge it shows only
+  that they never add a cycle), and a breakpoint stops its engine and every engine joined
   to it in the same cycle.
 - A proof of the chip around the engines (`formal/chip_props.sv`), with each engine replaced by
   outputs that can do anything: a pad is its owner's output register with nothing in between,
   a pin has at most one owner, a breakpoint reaches the other engines in the same cycle, every
   engine sees the same cycle counter, and a SIG in one engine is seen by all of them one cycle
   later. Put together with the engine proof: a PIN write at cycle t is on the pad at t+1.
-  Each assertion also has a planted break that must make it fail, so none of them holds
-  vacuously.
+  Each kind of assertion also has a planted break that must make it fail (`scripts/prove_teeth.sh`,
+  23 in all), so they do not hold vacuously.
 - An outside check: the protocol tests can record the RTL's pins as waveforms, and
   `scripts/sigrok_check.sh` decodes them with the standard sigrok protocol decoders (UART, SPI,
   I2C, 1-Wire, WS2812, USB, and after the freeze CAN, MIDI, DMX512, LIN, JTAG, SWD, NEC, RC-5,
@@ -99,7 +101,8 @@ separately in OCaml, and most of the testing compares the two:
   decoded fields agree with what the tests sent and received.
 - cocotb tests in `test/` that drive the chip only through its pins, as the board will.
 - The signed-off netlist against the RTL (`scripts/equiv/`): formally with Yosys (7059 of 7203
-  matched points proven; the mailbox FIFO heads are not), and in simulation, both under
+  matched points proven; the 144 at the mailbox FIFO heads and in the host's read data are
+  tested, not proven), and in simulation, both under
   Verilator with the same random board activity and every output compared every cycle
   (80 million cycles, equal).
 - Unmodified Linux software on the other end (`sim/`): the whole chip's RTL under Verilator,

@@ -519,7 +519,7 @@ def fabric(name):
 
 
 async def configure(b, e, words, poly=None, init=None):
-    """Load a fabric configuration and CRC settings into engine e (0 or 1) over the host port:
+    """Load a fabric configuration and CRC settings into engine e (any of the four) over the host port:
     region 1, offset 2 * word + half; words 16 and 17 are the CRC polynomial and start value."""
     for k, w in list(enumerate(words)) + [(16, poly), (17, init)]:
         if w is not None:

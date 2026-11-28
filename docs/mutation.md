@@ -13,7 +13,7 @@ repository and run against:
 
 1. the lockstep tests, which compare the RTL with the separately written model every cycle
    (`hw/test/test_lockstep.ml`, `test_chip_lockstep.ml`, `test_chip.ml`: random programs, random
-   debugger commands, every firmware, the whole chip with host traffic over SPI);
+   debugger commands, the designed-for firmware, the whole chip with host traffic over SPI);
 2. the proofs (`scripts/prove.sh`).
 
 A mutant that builds and passes all of them has survived. Either it changes nothing a program or
@@ -21,7 +21,7 @@ the host can see, or the tests have a gap.
 
     python3 scripts/mutate.py list                  # every mutant
     python3 scripts/mutate.py run --sample 20       # a random 20 (about 70 s each)
-    python3 scripts/mutate.py run                   # all 497 (about 7 hours here)
+    python3 scripts/mutate.py run                   # all 497 (9.4 hours here)
 
 ## Result
 
@@ -38,7 +38,7 @@ the host can see, or the tests have a gap.
 | Mutants | Change | What no test did | Test that catches it now |
 |---|---|---|---|
 | 96 | `engine.ml:660`, CALL writes a stack slot under a wider condition | nest calls 4 deep and return all the way | `test_lockstep.ml` "call stack at full depth and past it" |
-| 429 | `chip.ml:138`, the configuration write enable | write a fabric and CRC configuration over the host port and check it arrived | `test_chip.ml` "host-written fabric and CRC configuration reaches the engine" |
+| 429 | `chip.ml:138`, the configuration write enable | write a fabric and CRC configuration over the host port and check it arrived | `test_chip_lockstep.ml` "host-written fabric and CRC configuration reaches the engine" |
 | 88, 89, 182, 359 | `engine.ml:653`, when TIME_HI latches the high half of the counter | read TIME_LO, let the counter cross 0x10000, then read TIME_HI (random programs are never that long) | `test_lockstep.ml` "TIME_HI keeps the half latched by the TIME_LO read across a 16-bit wrap" |
 | 155 | `engine.ml:468`, where a word pushed into a mailbox FIFO goes | push and pop in the same cycle while the FIFO holds a word | `test_lockstep.ml` "mailboxes with a push and a pop in the same cycle" (856 such cycles on the outbox, 603 on the inbox) |
 | 448, 464 | `chip.ml:118`, the host port's "inbox has room" check | write to a full inbox (every test host reads the status first) | `test_chip.ml` "a write to a full inbox is dropped" |

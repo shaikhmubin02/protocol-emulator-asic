@@ -11,7 +11,7 @@ from the repository root unless they say otherwise.
 | Every instruction takes exactly the cycles the instruction set says, for any program, whatever the host, the pins and the other engines do | induction proof on the generated Verilog, program memory a free input (`formal/timing_props.sv`, properties 1 to 10) | `bash scripts/prove.sh` |
 | A PIN write in cycle t is on the pad in cycle t+1 (unless the bit engine drives that pin) | engine proof (property 11) plus the chip proof that a pad is its owner's output register (`formal/chip_props.sv`) | `bash scripts/prove.sh` |
 | A pin changes only when the program or the bit engine writes it | `timing_props.sv` property 12 | `bash scripts/prove.sh` |
-| Every wait moves on in exactly the cycle after its condition holds, never earlier, or times out with T set | `timing_props.sv` property 13 | `bash scripts/prove.sh` |
+| Every wait moves on in exactly the cycle after its condition holds, never earlier, or times out with T set (for waits on the baud tick and on a capture edge: only that they never add a cycle) | `timing_props.sv` property 13 | `bash scripts/prove.sh` |
 | A SIG in one engine at cycle t is seen by every engine at t+1 | `chip_props.sv` | `bash scripts/prove.sh` |
 | All engines see the same cycle counter, and it counts every cycle | `chip_props.sv` | `bash scripts/prove.sh` |
 | The proofs do not hold vacuously | 23 copies of the property files, each with one assertion broken on purpose (every engine assertion, and 18 of the timing and chip assertions); every copy must fail | `bash scripts/prove_teeth.sh` |
@@ -20,7 +20,7 @@ from the repository root unless they say otherwise.
 
 | Claim | Evidence | Command |
 |---|---|---|
-| An engine never changes a pin it doesn't own; a stopped engine drives nothing | `formal/engine_props.sv` | `bash scripts/prove.sh` |
+| An engine never changes a pin it doesn't own; an engine whose run bit is 0 drives nothing | `formal/engine_props.sv` | `bash scripts/prove.sh` |
 | A pin has at most one owner; a pin nobody owns is low and, on a uio pad, not driven | `formal/chip_props.sv` | `bash scripts/prove.sh` |
 | The two-word mailboxes never overflow | `formal/engine_props.sv` | `bash scripts/prove.sh` |
 
@@ -52,7 +52,7 @@ from the repository root unless they say otherwise.
 
 | Claim | Evidence | Command |
 |---|---|---|
-| The signed-off gate netlist does what the RTL does | two checks against the netlist of the signing-off gds run: (1) formal, Yosys `equiv_*` with the configuration latches and SRAMs as the same black boxes on both sides: 7059 of 7203 matched points proven by induction, every register and output except the heads of the mailbox FIFOs (144 points, below); (2) simulation, the RTL and the netlist side by side under Verilator with the same random programs, host traffic over SPI (empty mailboxes read too), debugger commands and pin levels, every output compared every cycle: 16 seeds, 80 million cycles, equal throughout | `scripts/equiv/run.sh`, `scripts/equiv/lockstep/run.sh` (need the netlist from the gds run's artifact and the PDK cell models) |
+| The signed-off gate netlist does what the RTL does | two checks against the netlist of the signing-off gds run: (1) formal, Yosys `equiv_*` with the configuration latches and SRAMs as the same black boxes on both sides: 7059 of 7203 matched points proven by induction, every register and output except the heads of the mailbox FIFOs and the host's read data (144 points, below); (2) simulation, the RTL and the netlist side by side under Verilator with the same random programs, host traffic over SPI (empty mailboxes read too), debugger commands and pin levels, every output compared every cycle: 16 seeds, 80 million cycles, equal throughout | `scripts/equiv/run.sh`, `scripts/equiv/lockstep/run.sh <netlist> <cells> 1 16 5000000` (need the netlist from the gds run's artifact and the PDK cell models) |
 | The hardware has not changed since the freeze tag `rtl-freeze-2026-11-26` | the hardware sources, the flow settings and the regenerated Verilog are compared with the tag | `bash scripts/check_freeze.sh` |
 | The protocols in `docs/post-freeze/results.md` work on the frozen RTL, each against a model of the other end written from its specification, with the RTL in lockstep with the model every cycle | `hw/test/test_post.ml`, `hw/test/test_post2.ml`, `hw/test/test_usb.ml` (the USB keyboard: the whole chip, a host written from USB 2.0, and the board's processor at the SPI port's speed), models in `hw/test/*_node.ml` | `cd hw && dune build @runtest` |
 | Each fabric configuration written after the freeze computes the rule it is meant to, for every state and input | SAT proofs with each protocol's tests (the designed-for USB transmit configuration, which had only been simulated, is now proved too, in `test_usb.ml`) | `cd hw && dune build @runtest` |
@@ -74,7 +74,9 @@ from the repository root unless they say otherwise.
   engine.
 - The 1-Wire RTL lockstep test runs with time scaled down 10 times to keep it short; its
   waveform is written with the timestamps scaled back, so the decoder sees real timing. The same
-  goes for DALI, NEC and RC-5 (100 times), and LIN and HDMI-CEC (10 times); LIN also has a test
-  at its real rate. The other post-freeze protocols run at their real rates.
+  goes for DALI, NEC, RC-5 and AX.25 (100 times), and LIN and HDMI-CEC (10 times); LIN also has a
+  test at its real rate. The S/PDIF pin-level test runs 5 times slower, because the host port
+  cannot feed it at the real rate, and the USB keyboard test shortens the waits between transfers.
+  The other post-freeze protocols run at their real rates.
 - The post-freeze protocols are checked against models I wrote from the specifications and,
   where one exists, a stock decoder; not against other implementations or real devices.

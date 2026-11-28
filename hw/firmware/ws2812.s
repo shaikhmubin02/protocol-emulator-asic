@@ -1,5 +1,5 @@
-; WS2812 ("NeoPixel") LED chain on p8 (uo[0]). Not one of the protocols the chip was designed
-; around: it's a single wire where each bit is a high pulse whose width says 0 or 1.
+; WS2812 ("NeoPixel") LED chain on p8 (uo[0]): a single wire where each bit is a high pulse whose
+; width says 0 or 1.
 ;
 ; Host words: 16 bits each, sent MSB first. Each LED takes 24 bits (green, red, blue), so two
 ; LEDs are three words. When no word is waiting the line stays low, and once it has been low for

@@ -21,6 +21,8 @@ The chip runs at 50 MHz. Setup timing is signed off at that clock at the typical
 and fast corners, with 5.0 ns to spare at typical and 10.2 ns at fast. At the slow corner
 (1.08 V, 125 C) the longest path is 23.9 ns, so there the chip is good for about 42 MHz: run it
 at 42 MHz or less if timing must hold at that corner. Hold timing is met at every corner.
+The USB programs are written for a 48 MHz clock (32 cycles a USB bit), so they need the chip
+clocked at 48 MHz; every other program is written for 50 MHz.
 
 The engines share a 32-bit cycle counter and eight event flags, so they can start together or
 wait for each other. Programs that need exact timing keep a deadline in a register and wait for
@@ -39,8 +41,8 @@ Address bits [15:14] pick the engine and [13:12] the region:
 
 | Region | Offset | What |
 |---|---|---|
-| 0 | 0x00-0xff | program memory (while the engine is stopped) |
-| 1 | 2 x word + half | fabric and CRC configuration: low half, then high half |
+| 0 | 0x00-0xff | program memory (while the engine's run bit is 0) |
+| 1 | 2 x word + half | fabric and CRC configuration, write only: low half, then high half; word 0-7 the fabric elements, 16 the CRC polynomial, 17 its start value |
 | 2 | 0x00 | status: [7:0] pc, [8] halted, [9] running, [11:10] inbox, [13:12] outbox, [14] bit engine on |
 | 2 | 0x10-0x17 | registers r0-r7 |
 | 2 | 0x80-0xff | mailbox: write to the inbox, read from the outbox |
@@ -51,7 +53,8 @@ Address bits [15:14] pick the engine and [13:12] the region:
 | 3 | 0x20 | chip id, reads 0x5045 |
 
 Each mailbox holds two words each way. Read the status word to see how many are waiting before
-reading the outbox, and only write the inbox when it has room.
+reading the outbox, and only write the inbox when it has room: a write to a full inbox is dropped,
+and a read of an empty outbox takes nothing and returns a value that means nothing.
 
 ### Debugging on the chip
 
@@ -66,7 +69,9 @@ real protocol traffic.
 | 2 | 0x10-0x17 | write while stopped: registers r0-r7 |
 | 3 | 0x14 | write: [3:0] stop, [7:4] resume, [11:8] step, one bit per engine; read: [3:0] stopped, [7:4] stopped by a breakpoint |
 
-The status word (region 2, 0x00) also has [15] stopped.
+The status word (region 2, 0x00) also has [15] stopped. "Stopped" here means stopped by the
+debugger: the engine keeps its state and its bit engine keeps going. An engine whose run bit
+(region 3, 0x10) is 0 is held in reset instead, and drives nothing.
 
 - A stop freezes only the engine's sequencer: pc, registers, flags, the delay count. Its bit
   engine, fabric, CRC unit, mailbox and the shared cycle counter keep going, so a byte already
@@ -90,7 +95,7 @@ All of these are in `hw/firmware` and assemble with the assembler in `hw/bin`. T
 
 | File | Protocol | Pins | Host words |
 |---|---|---|---|
-| `uart.s` | UART 8N1, full duplex | TX uo[0], RX ui[3] | byte to send; `0x8000 + n` sets the bit time to n cycles, `0x4000 + f` adds f/256. 115200 baud = 434 + 8/256 |
+| `uart.s` | UART 8N1, full duplex | TX uo[0], RX ui[3] | byte to send; `0x8000 + n` sets the bit time to n cycles, `0x4000 + f` adds f/256. 115200 baud = 434 + 7/256 |
 | `spi_master.s` | SPI controller, modes 0-3 | SCK uo[1], MOSI uo[2], CS uo[3], MISO ui[4] | `0x8000 + mode`; then byte, +0x100 to lower CS first, +0x200 to raise it after. Reply: byte read |
 | `i2c_master.s` | I2C controller, 100 and 400 kHz, clock stretching | SCL uio[0], SDA uio[1] | `0x100` START, `0x2xx` write (reply 0 for ACK, 1 for NACK), `0x300` / `0x400` read with ACK / NACK, `0x500` STOP, `0x6xx` speed (100 = 100 kHz, 25 = 400 kHz) |
 | `spi_target.s` | SPI target, modes 0-3, SCK up to 1.6 MHz | SCK ui[5], MOSI ui[6], CS ui[7], MISO uio[0] (driven only while CS is low) | `0x8000 + mode` between transactions; other words: next byte to send (0xFF if none). Replies: each byte received, `0x100` when CS goes high. CS has to go low 400 ns before the first edge in modes 0 and 2 |
@@ -145,7 +150,7 @@ Some things to know:
 - Hold rst_n low after power-up; the engines and the host port start from reset, not from
   whatever the flops came up as. Every flop on the chip has rst_n. Program memory and the fabric
   and CRC configuration (latches) are not reset: they hold junk until written. A program that
-  uses the fabric or the CRC unit needs all 18 configuration words written before it starts; one
+  uses the fabric or the CRC unit needs all 10 configuration words written before it starts (8 fabric elements, the CRC polynomial and its start value); one
   that uses neither needs none, because nothing reads the configuration while they are off.
 - When the design is deselected on the board it loses power and its programs. Load them again
   after selecting it.

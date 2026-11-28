@@ -112,7 +112,7 @@
   <text x="782" y="190">uio[7:0]: drive or let go</text>
   <text x="782" y="208">uo[6:0]: drive</text>
   <text x="782" y="246" font-weight="bold" font-size="12">inputs</text>
-  <text x="782" y="268">uio[7:0], ui[7:3]</text>
+  <text x="782" y="268">uio[7:0], ui[7:0]</text>
   <text x="782" y="286">through 2 flops, seen</text>
   <text x="782" y="304">by every engine</text>
   <text x="782" y="342" font-weight="bold" font-size="12">timing</text>

@@ -21,8 +21,12 @@ generated Verilog (`formal/timing_props.sv`, `formal/chip_props.sv`).
 
 ## 2. Timing
 
-These are the rules a program can count on. All of them are proven for any program, with the
-host, the pins and the other engines doing anything at all.
+These are the rules a program can count on. They are proven for any program, with the host,
+the pins and the other engines doing anything at all, while the debugger is not used and no
+breakpoint is armed, with these limits: for waits on the TX baud tick and on a capture edge the
+proof shows that they never add a cycle, not their exact finish; rule 3 is proved for pins the
+engine owns and the bit engine is not driving; rule 4 is proved for `WAIT pin` on a pad pin. That
+a timed-out wait takes exactly `TMO` cycles (section 4) is tested, not proved.
 
 1. Every instruction takes 1 cycle, except:
    - `PIN` and `OUTG` with a delay field d: 1 + d cycles (d = 0 to 7);
@@ -33,8 +37,9 @@ host, the pins and the other engines doing anything at all.
 2. Branches take 1 cycle whether they are taken or not. `JMP` and `CALL` take 1 cycle.
 3. A pin write in cycle k is on the pad from cycle k+1, with no other stage in between.
    The one exception: while the bit engine is on, it owns the level of its TX pin.
-4. Inputs go through a 2-flop synchroniser: a wait on a pad pin sees the pad as it was 2 cycles
-   earlier. That is the same for every pin and every engine.
+4. Inputs on the pads (uio and ui) go through a 2-flop synchroniser: a wait on a pad pin sees the
+   pad as it was 2 cycles earlier, the same for every pad pin and every engine. Pins 8 to 14 (uo)
+   read the engine's own output register instead (section 3).
 5. Nothing outside an engine can stall it, except the debugger (which only acts when the host
    asks). Engines never wait for each other unless a program waits on a flag or the time.
 6. A `SIG` in cycle k is seen by every engine in cycle k+1, so a `WAIT flag` in another engine
@@ -164,8 +169,8 @@ waits forever.
 | 0x0A | TXCFG | RW | [3:0] bits - 1, [4] MSB first, [9:5] TX pin, [10] through the fabric, [11] idle level |
 | 0x0B | RXCFG | RW | [3:0] bits - 1, [4] MSB first, [9:5] RX pin, [10] through the fabric, [11] re-align on every edge, [13:12] start: 0 free running, 1 falling edge, 2 rising edge, 3 any edge |
 | 0x0C | BSTAT | R | [0] TX holding register empty, [1] TX idle, [2] RX word ready, [3] RX overrun |
-| 0x10 | CRC_LO | R | CRC register [15:0] (bit-reversed if CRCCTL[3]) |
-| 0x11 | CRC_HI | R | CRC register [31:16] |
+| 0x10 | CRC_LO | R | CRC register [15:0]; with CRCCTL[3], bits [15:0] of the whole 32-bit register reversed |
+| 0x11 | CRC_HI | R | CRC register [31:16]; with CRCCTL[3], bits [31:16] of the reversed register |
 | 0x12 | CRCCTL | RW | [0] on, [2:1] input: 0 TX bits, 1 RX bits, 2 or 3 the fabric's aux output; [3] read reversed; [4] send: words loaded from now on carry the CRC register instead (inverted, top bit first) |
 | 0x18 | FABCTL | RW | [0] the fabric's ext2 input, [3:1] line element, [7:5] hold element, [9] hold on, [12:10] rx bit element |
 | 0x19 | FABCTL2 | RW | [2:0] drop element, [4] drop on, [7:5] flag element, [11:9] aux element |
@@ -197,7 +202,7 @@ bit. TX ticks are not affected, so full duplex works.
   goes to the TX pin. Through the fabric, the bit is the fabric's ext0 input, the line element
   drives the pin, and a hold element at 1 keeps the bit for another tick (that is how a stuffed
   bit gets in). With nothing to send the pin shows TXCFG[11].
-  TXCFG starts at 0, so while the bit engine is on it drives pin 0 at level 0 on every tick: a
+  TXCFG starts at 0, so while the bit engine is on it drives pin 0 (if the engine owns it) at level 0 on every tick: a
   program that only receives should set TXCFG to pin 31 (no pad) with idle level 1.
   With MSB first, the bit sent is picked by the word length in TXCFG at each tick, not the
   length the word was loaded with; change the length only while the shifter is empty, or send
