@@ -71,3 +71,106 @@ let%expect_test "dshot.s: DShot600, 300 and 150 frames read by an ESC written fr
       bit 6.66 to 6.66 us (standard 6.67); a 1 high 75.0%, a 0 high 37.5%; at least 2.3 bit times low between frames
     |}]
 ;;
+
+(* ---------------- I2S ---------------- *)
+
+let%expect_test "i2s_tx.s: 16-bit stereo at 48 kHz from a 50 MHz clock, read by an I2S receiver written from the I2S specification" =
+  let ls = Lockstep.create (Post_util.load "i2s_tx.s") in
+  Lockstep.record ls ~ns_per_cycle:20. "i2s_tx";
+  let step = 0x0123 in
+  let pending = Queue.of_list [ step ] in
+  let cycles = 45_000 in
+  let bclk = Array.create ~len:cycles 0
+  and ws = Array.create ~len:cycles 0
+  and sd = Array.create ~len:cycles 0 in
+  for c = 0 to cycles - 1 do
+    let send = Queue.peek pending in
+    let _, wrote = Lockstep.step ?send ls Model.Pads.zero in
+    if wrote then ignore (Queue.dequeue_exn pending : int);
+    let uo = Lockstep.uo ls in
+    bclk.(c) <- uo land 1;
+    ws.(c) <- (uo lsr 1) land 1;
+    sd.(c) <- (uo lsr 2) land 1
+  done;
+  let r = I2s_node.read ~bclk ~ws ~sd in
+  let left = List.filter_map r.words ~f:(fun (right, v) -> if right then None else Some v)
+  and right = List.filter_map r.words ~f:(fun (right, v) -> if right then Some v else None) in
+  let steps l = List.map2_exn (List.drop_last_exn l) (List.tl_exn l) ~f:(fun a b -> (b - a) land 0xFFFF) in
+  let all_equal l v = List.for_all l ~f:(fun x -> x = v) in
+  let mn l = List.reduce_exn l ~f:Int.min
+  and mx l = List.reduce_exn l ~f:Int.max in
+  let mean l = Float.of_int (List.sum (module Int) l ~f:Fn.id) /. Float.of_int (List.length l) in
+  printf "%d left and %d right words, %s bits each\n" (List.length left) (List.length right)
+    (String.concat ~sep:"/" (List.map (List.dedup_and_sort r.lengths ~compare:Int.compare) ~f:Int.to_string));
+  printf "left rises by %s, right falls by %s, every frame\n"
+    (if all_equal (steps left) step then sprintf "0x%04x" step else "SOMETHING ELSE")
+    (if all_equal (steps right) ((0x10000 - step) land 0xFFFF) then sprintf "0x%04x" step else "SOMETHING ELSE");
+  printf "BCLK %.4f MHz (periods %d to %d cycles, high %d to %d); sample rate %.3f kHz\n"
+    (50. /. mean r.periods) (mn r.periods) (mx r.periods) (mn r.highs) (mx r.highs)
+    (50_000. /. mean r.frames);
+  printf "SD and WS steady for at least %d cycles before every rising edge\n" r.min_setup;
+  (* the first 16 words in the order they were sent, right and left in turn *)
+  Lockstep.note ls "words" (List.map (List.take r.words 16) ~f:snd);
+  [%expect {|
+    42 left and 43 right words, 16 bits each
+    left rises by 0x0123, right falls by 0x0123, every frame
+    BCLK 1.5359 MHz (periods 32 to 33 cycles, high 16 to 17); sample rate 47.997 kHz
+    SD and WS steady for at least 13 cycles before every rising edge
+    |}]
+;;
+
+(* ---------------- MDIO ---------------- *)
+
+let mdio_write phy reg data = [ (1 lsl 10) lor (phy lsl 5) lor reg; data ]
+let mdio_read phy reg = [ (2 lsl 10) lor (phy lsl 5) lor reg ]
+
+let%expect_test "mdio.s: clause 22 reads and writes to a PHY written from IEEE 802.3 clause 22" =
+  let ls = Lockstep.create (Post_util.load "mdio.s") in
+  Lockstep.record ls ~ns_per_cycle:20. "mdio";
+  let phy = Mdio_node.create ~addr:1 ~delay:10 in
+  let commands =
+    [ mdio_read 1 2; mdio_read 1 3; mdio_write 1 0 0x1200; mdio_read 1 0; mdio_read 1 1
+    ; mdio_write 1 4 0x0DE1; mdio_read 1 4; mdio_read 5 2; mdio_write 1 2 0x1234; mdio_read 1 2 ]
+  in
+  let pending = Queue.of_list (List.concat commands) in
+  let replies = ref [] in
+  let cycles = List.length commands * 80 * 24 in
+  for cycle = 0 to cycles - 1 do
+    let station_drives = Lockstep.uio_oe ls land 1 = 1 in
+    let line =
+      if station_drives then Lockstep.uio_out ls land 1 else Option.value phy.drive ~default:1
+    in
+    ignore (Mdio_node.step phy ~cycle ~mdc:(Lockstep.uo ls land 1) ~line ~station_drives : int option);
+    let send = Queue.peek pending in
+    let read, wrote = Lockstep.step ?send ~receive:true ls { Model.Pads.zero with uio_in = line } in
+    if wrote then ignore (Queue.dequeue_exn pending : int);
+    Option.iter read ~f:(fun w -> replies := w :: !replies)
+  done;
+  if not (List.is_empty phy.errors) then raise_s [%message (phy.errors : string list)];
+  List.iter (List.rev phy.frames) ~f:(fun f ->
+    printf "PHY %d saw: %s register %d = 0x%04x\n" f.phy (if f.write then "write" else "read") f.reg f.data);
+  printf "the chip read: %s\n" (String.concat ~sep:" " (List.rev_map !replies ~f:(sprintf "%04x")));
+  let periods = List.map2_exn (List.drop_last_exn phy.rises) (List.tl_exn phy.rises) ~f:(fun a b -> a - b) in
+  let highs =
+    List.filter_map phy.falls ~f:(fun f -> List.find phy.rises ~f:(fun r -> r < f) |> Option.map ~f:(fun r -> f - r))
+  in
+  let mn l = List.reduce_exn l ~f:Int.min in
+  let inside = List.filter periods ~f:(fun p -> p < 100) in
+  printf "MDC: period at least %d cycles (%d ns), high at least %d cycles; MDIO steady %d+ cycles before each rising edge, %d changes on an edge\n"
+    (mn inside) (mn inside * 20) (mn highs) phy.min_setup phy.hold_bad;
+  Lockstep.note ls "reads" (List.rev !replies);
+  Lockstep.note ls "writes" (List.filter_map phy.frames ~f:(fun f -> if f.write then Some f.data else None) |> List.rev);
+  [%expect {|
+    PHY 1 saw: read register 2 = 0x0007
+    PHY 1 saw: read register 3 = 0xc0f1
+    PHY 1 saw: write register 0 = 0x1200
+    PHY 1 saw: read register 0 = 0x1200
+    PHY 1 saw: read register 1 = 0x782d
+    PHY 1 saw: write register 4 = 0x0de1
+    PHY 1 saw: read register 4 = 0x0de1
+    PHY 1 saw: write register 2 = 0x1234
+    PHY 1 saw: read register 2 = 0x0007
+    the chip read: 0007 c0f1 1200 782d 0de1 ffff 0007
+    MDC: period at least 24 cycles (480 ns), high at least 12 cycles; MDIO steady 4+ cycles before each rising edge, 0 changes on an edge
+    |}]
+;;

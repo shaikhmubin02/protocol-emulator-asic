@@ -159,6 +159,27 @@ def nec(line, key):
     return []
 
 
+def i2s_words(n):
+    """Channel words ("Left channel: 00000123"), in the order they were sent. The decoder also
+    reports the slot that was under way when the recording started, which no receiver takes as a
+    word, so that first one is left out; then the next n."""
+    seen = [0]
+
+    def parse(line):
+        m = re.match(r"(?:Left|Right) channel: ([0-9a-f]+)$", line)
+        if not m:
+            return []
+        seen[0] += 1
+        return [int(m.group(1), 16)] if 1 < seen[0] <= n + 1 else []
+    return parse
+
+
+def mdio(line, key):
+    # "READ:  0007 PHYAD: 01 REGAD: 02" and "WRITE: 1200 PHYAD: 01 REGAD: 00"
+    m = re.match(r"(READ|WRITE): +([0-9A-F]{4}) ", line)
+    return [int(m.group(2), 16)] if m and m.group(1).lower() + "s" == key else []
+
+
 def first_audio(n):
     """The first n subframes' 24-bit samples ("Audio 0x123456"), left and right in turn."""
     seen = [0]
@@ -268,6 +289,9 @@ CASES = {
     "modbus": (["uart:rx=ui3:tx=uo0:baudrate=115200:parity=even", "modbus:scchannel=TX:cschannel=RX"],
                [(k, "modbus", lambda l, k=k: modbus(l, k)) for k in ("ids", "crc", "exceptions")]),
     "cec": (["cec:cec=uio0"], [("frames", "cec=bytes", cec_byte)]),
+    # the rest of the planned list
+    "i2s_tx": (["i2s:sck=uo0:ws=uo1:sd=uo2"], [("words", "i2s=left:right", i2s_words(16))]),
+    "mdio": (["mdio:mdc=uo0:mdio=uio0"], [(k, "mdio=decode", lambda l, k=k: mdio(l, k)) for k in ("reads", "writes")]),
     "dali": (["dali:dali=ui3"],
              [(k, "dali=address:command:reply", lambda l, k=k: dali(l, k)) for k in ("data", "reply")]),
 }
