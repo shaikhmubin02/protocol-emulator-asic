@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Toolchain setup for WSL Ubuntu 24.04. Run inside WSL:
-#   bash /mnt/d/emulator-asic/scripts/setup-wsl.sh
+#   bash scripts/setup-wsl.sh   (from the repository root)
 # Safe to re-run.
 set -euo pipefail
 
