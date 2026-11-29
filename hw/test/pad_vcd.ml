@@ -9,7 +9,9 @@ open! Core
 type t =
   { oc : Out_channel.t
   ; path : string
-  ; ns_per_cycle : float
+  ; mutable ns_per_cycle : float
+  ; mutable base_ns : float (* the time and cycle of the last change of clock *)
+  ; mutable base_cycle : int
   ; pullups : int (* uio pins pulled high when nothing drives them (the test gives no input) *)
   ; mutable last : int (* the 24 channel bits last written, -1 before the first sample *)
   ; mutable cycle : int
@@ -25,7 +27,17 @@ let names =
 
 (* one printable VCD identifier per channel *)
 let id k = String.make 1 (Char.of_int_exn (Char.to_int '!' + k))
-let time t = Float.iround_nearest_exn (Float.of_int t.cycle *. t.ns_per_cycle)
+let time t =
+  Float.iround_nearest_exn (t.base_ns +. (Float.of_int (t.cycle - t.base_cycle) *. t.ns_per_cycle))
+;;
+
+(* the chip's clock from this cycle on: the host may change it while it runs, as it does to
+   bring up an SD card slowly *)
+let set_clock t ns_per_cycle =
+  t.base_ns <- t.base_ns +. (Float.of_int (t.cycle - t.base_cycle) *. t.ns_per_cycle);
+  t.base_cycle <- t.cycle;
+  t.ns_per_cycle <- ns_per_cycle
+;;
 
 let close t =
   fprintf t.oc "#%d\n" (time t);
@@ -42,7 +54,9 @@ let create ?(ns_per_cycle = 20.0) ?(pullups = 0) name =
     fprintf oc "$timescale 1ns $end\n$scope module pads $end\n";
     List.iteri names ~f:(fun k n -> fprintf oc "$var wire 1 %s %s $end\n" (id k) n);
     fprintf oc "$upscope $end\n$enddefinitions $end\n";
-    let t = { oc; path; ns_per_cycle; pullups; last = -1; cycle = 0 } in
+    let t =
+      { oc; path; ns_per_cycle; base_ns = 0.; base_cycle = 0; pullups; last = -1; cycle = 0 }
+    in
     open_files := t :: !open_files;
     t)
 ;;

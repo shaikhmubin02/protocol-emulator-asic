@@ -11,6 +11,7 @@ name the test that checks them.
 """
 import argparse
 import glob
+import importlib.util
 import json
 import os
 import re
@@ -29,7 +30,10 @@ DESIGNED_FOR = {"uart", "spi_master", "spi_target", "i2c_master", "i2c_target", 
 # recordings whose name is not a firmware's: the test that makes each one runs these programs
 SIGROK_RECORDINGS = {"jtag": ["jtag_host", "jtag_tap", "jtag_mon"], "swd": ["swd_host"],
                      "spdif": ["spdif_tx"], "wiegand": ["wiegand_tx"], "rc5": ["rc5_rx"],
-                     "usb_dev": ["usb_dev_rx", "usb_dev_tx"]}
+                     "usb_dev": ["usb_dev_rx", "usb_dev_tx"],
+                     # devices the host drives over the SPI controller (test_planned.ml)
+                     "sdcard": ["spi_master"], "sdcard_read": ["spi_master"],
+                     "nrf24l01": ["spi_master"], "sx127x": ["spi_master"]}
 # files with SAT proofs of fabric configurations
 PROOF_TESTS = ["test_bitstream_proof.ml", "test_post.ml", "test_post2.ml", "test_usb.ml"]
 # test name fragments that mean "checked against limits from the specification"
@@ -98,10 +102,11 @@ def main():
     ap.add_argument("--json")
     a = ap.parse_args()
     cocotb = read(os.path.join(ROOT, "test", "test.py"))
-    sigrok = read(os.path.join(ROOT, "scripts", "sigrok_check.py"))
-    # plain keys, and keys made by an f-string loop such as f"spi_master_mode{m}"
-    sig_keys = re.findall(r'^\s+"([a-z0-9_]+)":\s*\(', sigrok, re.M) + \
-        re.findall(r'\*\*\{f"([a-z0-9_]+)\{', sigrok)
+    # every recording the sigrok check decodes, by name (spi_master_mode0 to 3 are four)
+    spec = importlib.util.spec_from_file_location("sigrok_check", os.path.join(ROOT, "scripts", "sigrok_check.py"))
+    sigrok = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sigrok)
+    sig_keys = list(sigrok.CASES)
     # configurations with a SAT proof: test_bitstream_proof.ml is all proofs; elsewhere, tests
     # whose name says "proved"
     proved = set()
@@ -158,7 +163,8 @@ def main():
            "- Pins: cocotb tests that drive the chip only through its pins (`test/`); they pass on the",
            "  gate-level netlist too (the designed-for ones in the signing-off CI run, the post-freeze ones locally).",
            "- sigrok: recordings of the RTL's pins read by a stock sigrok decoder (`scripts/sigrok_check.py`);",
-           "  `jtag_host`, `jtag_tap` and `jtag_mon` share one recording, and so do `usb_dev_rx` and `usb_dev_tx`.",
+           "  `jtag_host`, `jtag_tap` and `jtag_mon` share one recording, and so do `usb_dev_rx` and `usb_dev_tx`;",
+           "  `spi_master` also counts the SD card, nRF24L01+ and SX1276 recordings, devices the host drives through it.",
            "- Spec limits: tests whose names say they check timing or tolerance limits from the specification.",
            "- Fabric configuration: the LUT fabric configuration the tests load with it; proved means a SAT",
            "  proof that it computes its rule for every state and input.",

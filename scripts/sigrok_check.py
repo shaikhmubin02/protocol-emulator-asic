@@ -230,6 +230,51 @@ def cec_byte(line):
     return [int(m.group(1), 16)] if m else []
 
 
+def sdcard(line, key):
+    # the decoder's bit annotations ("Command: ACMD41 (SD_SEND_OP_COND)", "Argument: 0x1aa"), its
+    # replies ("R1: 0x01") and the data block ("Block data: [66, 108, ...]")
+    m = {"commands": r"Command: A?CMD(\d+) ", "args": r"Argument: 0x([0-9a-f]+)$",
+         "r1": r"R1: 0x([0-9a-f]{2})$"}.get(key)
+    if m:
+        g = re.match(m, line)
+        return [int(g.group(1), 10 if key == "commands" else 16)] if g else []
+    if key == "block" and line.startswith("Block data: ["):
+        return [int(x) for x in re.findall(r"\d+", line)]
+    return []
+
+
+NRF_REGS = {"CONFIG": 0x00, "EN_AA": 0x01, "EN_RXADDR": 0x02, "SETUP_AW": 0x03, "SETUP_RETR": 0x04,
+            "RF_CH": 0x05, "RF_SETUP": 0x06, "STATUS": 0x07, "OBSERVE_TX": 0x08, "RPD": 0x09,
+            "RX_ADDR_P0": 0x0A, "RX_ADDR_P1": 0x0B, "RX_ADDR_P2": 0x0C, "RX_ADDR_P3": 0x0D,
+            "RX_ADDR_P4": 0x0E, "RX_ADDR_P5": 0x0F, "TX_ADDR": 0x10, "RX_PW_P0": 0x11,
+            "RX_PW_P1": 0x12, "RX_PW_P2": 0x13, "RX_PW_P3": 0x14, "RX_PW_P4": 0x15,
+            "RX_PW_P5": 0x16, "FIFO_STATUS": 0x17, "DYNPD": 0x1C, "FEATURE": 0x1D}
+NRF_CMDS = {"NOP": 0xFF, "R_RX_PAYLOAD": 0x61, "W_TX_PAYLOAD": 0xA0, "FLUSH_TX": 0xE1,
+            "FLUSH_RX": 0xE2}
+
+
+def nrf24(line, key):
+    # 'Cmd R_REGISTER "CONFIG"', 'Cmd W_REGISTER: RF_CH = "4C"', 'Cmd NOP', 'Reg STATUS = "0E"',
+    # 'Reg RX_ADDR_P0 = "A1B2C3D4E5"' (most significant byte first), 'RX payload = "ping"'
+    quoted = line[line.find('"') + 1:line.rfind('"')]
+    if key == "commands":
+        m = re.match(r'Cmd (R|W)_REGISTER(?: "|: )(\w+)', line)
+        if m:
+            return [(0x20 if m.group(1) == "W" else 0) | NRF_REGS[m.group(2)]]
+        m = re.match(r"Cmd (\w+)$", line)
+        return [NRF_CMDS[m.group(1)]] if m else []
+    if key == "status":
+        return [int(quoted, 16)] if line.startswith("Reg STATUS = ") else []
+    if key == "registers":
+        return list(bytes.fromhex(quoted)) if line.startswith("Reg ") and not line.startswith("Reg STATUS ") else []
+    if key == "writes":
+        return list(bytes.fromhex(quoted)) if line.startswith("Cmd W_REGISTER: ") else []
+    if key == "payloads" and line.startswith(("RX payload = ", "TX payload = ")):
+        return [int(t[2:], 16) if t.startswith("\\x") else ord(t)
+                for t in re.findall(r"\\x[0-9A-F]{2}|.", quoted)]
+    return []
+
+
 def spi(clk, mosi, cs, miso, mode):
     return [f"spi:clk={clk}:mosi={mosi}:cs={cs}:miso={miso}:cpol={mode >> 1}:cpha={mode & 1}"]
 
@@ -292,6 +337,20 @@ CASES = {
     # the rest of the planned list
     "i2s_tx": (["i2s:sck=uo0:ws=uo1:sd=uo2"], [("words", "i2s=left:right", i2s_words(16))]),
     "mdio": (["mdio:mdc=uo0:mdio=uio0"], [(k, "mdio=decode", lambda l, k=k: mdio(l, k)) for k in ("reads", "writes")]),
+    # host-driven over spi_master.s; the SD card in two captures, as the decoder reads one data
+    # block per capture
+    **{name: (spi("uo1", "uo2", "uo3", "ui4", 0) + ["sdcard_spi"],
+              [(k, "sdcard_spi", lambda l, k=k: sdcard(l, k)) for k in ("commands", "args", "r1", "block")])
+       for name in ("sdcard", "sdcard_read")},
+    "nrf24l01": (spi("uo1", "uo2", "uo3", "ui4", 0) + ["nrf24l01"],
+                 [("commands", "nrf24l01=cmd", lambda l: nrf24(l, "commands")),
+                  ("status", "nrf24l01=register", lambda l: nrf24(l, "status")),
+                  ("registers", "nrf24l01=register", lambda l: nrf24(l, "registers")),
+                  ("writes", "nrf24l01=cmd", lambda l: nrf24(l, "writes")),
+                  ("payloads", "nrf24l01=rx-data:tx-data", lambda l: nrf24(l, "payloads"))]),
+    # no decoder for the SX127x: every byte both ways, read by the SPI decoder
+    "sx127x": (spi("uo1", "uo2", "uo3", "ui4", 0),
+               [("mosi", "spi=mosi-data", last_hex), ("miso", "spi=miso-data", last_hex)]),
     "dali": (["dali:dali=ui3"],
              [(k, "dali=address:command:reply", lambda l, k=k: dali(l, k)) for k in ("data", "reply")]),
 }

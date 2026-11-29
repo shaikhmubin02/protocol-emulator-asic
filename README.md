@@ -44,13 +44,14 @@ use them, and any engine can run them.
 After the RTL freeze (tag `rtl-freeze-2026-11-26`) the hardware stays as it is, and new protocols
 are firmware and fabric configurations only: CAN 2.0A receive and transmit, HDLC, DALI, MIDI,
 DMX512, LIN with an auto-baud responder, a JTAG TAP, controller and monitor, an SWD host, S/PDIF
-transmit (biphase-mark, a coding the chip was not designed with, done in the fabric), NEC and
-RC-5 infrared, Wiegand, PS/2 keyboard and host, Modbus RTU, HDMI-CEC, DShot, AX.25 packet radio
-(APRS) with Bell 202 audio on three engines, and a USB low-speed keyboard on two engines that a
-host written from the USB 2.0 specification enumerates and reads key presses from (with a PS/2
-keyboard on a third engine, the chip is a PS/2-to-USB keyboard adapter). `docs/post-freeze/results.md` has each one next to
-the prediction I wrote before the freeze, what went wrong on the way, and the decoder limits
-found.
+transmit (biphase-mark, a coding the chip was not designed with, done in the fabric), NEC and RC-5
+infrared, Wiegand, PS/2 keyboard and host, Modbus RTU, HDMI-CEC, DShot, I2S transmit, MDIO, AX.25
+packet radio (APRS) with Bell 202 audio on three engines, and a USB low-speed keyboard on two
+engines that a host written from the USB 2.0 specification enumerates and reads key presses from
+(with a PS/2 keyboard on a third engine, the chip is a PS/2-to-USB keyboard adapter). With no new
+firmware, the host also runs an SD card, an nRF24L01+ radio and an SX1276 LoRa radio through the
+SPI controller. `docs/post-freeze/results.md` has each one next to the prediction I wrote before
+the freeze, what went wrong on the way, and the decoder limits found.
 
 Engines can be debugged on the chip over the host port: breakpoints, single cycle steps, and
 reading or changing registers while stopped. A breakpoint on one engine can stop the others in

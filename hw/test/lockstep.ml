@@ -161,5 +161,8 @@ let uo t = get t.o.out lsr 8
 let uio_out t = get t.o.out land 0xff
 let uio_oe t = get t.o.oe land 0xff
 
+(* the chip's clock from now on, for the recording's time scale *)
+let set_clock t ns_per_cycle = Option.iter t.vcd ~f:(fun v -> Pad_vcd.set_clock v ns_per_cycle)
+
 (* data the test knows, for the sigrok check (no-op unless recording) *)
 let note t key values = Option.iter t.vcd ~f:(fun v -> Pad_vcd.note v key values)
