@@ -160,7 +160,8 @@ Some things to know:
 
 ## External hardware
 
-An SPI host, for example the RP2350 on the demo board. Then whatever the engines are programmed to
+An SPI host, for example the RP2350 on the demo board (`board/` in the repository has MicroPython
+for it that loads the chip and runs bring-up checks). Then whatever the engines are programmed to
 talk to, on a Pmod:
 
 - I2C and 1-Wire need pull-up resistors (for example 4.7 k to 3.3 V) on their lines.

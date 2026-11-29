@@ -16,12 +16,12 @@ CONFIGS = usb_rx usb_tx
 
 all: build/pemu_sim $(FIRMWARE:%=build/%.hex) $(CONFIGS:%=build/%.fabric)
 
-build/pemu_sim: $(RTL) chip.cpp chip.h main.cpp usb.cpp usb.h
+build/pemu_sim: $(RTL) chip.cpp chip.h main.cpp usb.cpp usb.h board.cpp board.h
 	@mkdir -p build/obj
 	$(VERILATOR) --cc --exe --build -j 1 -O2 --no-timing -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-COMBDLY -Wno-STMTDLY \
 	  -DFUNCTIONAL \
 	  --top-module $(TOP) -Mdir build/obj -o ../pemu_sim $(RTL) \
-	  $(CURDIR)/chip.cpp $(CURDIR)/main.cpp $(CURDIR)/usb.cpp -CFLAGS "-O2 -I$(CURDIR)"
+	  $(CURDIR)/chip.cpp $(CURDIR)/main.cpp $(CURDIR)/usb.cpp $(CURDIR)/board.cpp -CFLAGS "-O2 -I$(CURDIR)"
 
 build/%.hex: ../hw/firmware/%.s
 	@mkdir -p build
@@ -46,12 +46,12 @@ build/gl/comb_cells.v: $(CELLS)
 	@mkdir -p build/gl
 	python3 ../scripts/equiv/comb_cells.py $(CELLS) $@
 
-build/gl/pemu_sim: $(NETLIST) build/gl/comb_cells.v $(GL_MODELS) chip.cpp chip.h main.cpp usb.cpp usb.h
+build/gl/pemu_sim: $(NETLIST) build/gl/comb_cells.v $(GL_MODELS) chip.cpp chip.h main.cpp usb.cpp usb.h board.cpp board.h
 	@test -n "$(NETLIST)" || { echo "usage: make gl NETLIST=... CELLS=..."; exit 1; }
 	$(VERILATOR) --cc --exe --build -j 1 -O1 --no-timing -Wno-fatal -Wno-lint -Wno-style -Wno-LATCH \
 	  -Wno-UNOPTFLAT -Wno-TIMESCALEMOD -Wno-COMBDLY -Wno-STMTDLY -Wno-MULTIDRIVEN -DFUNCTIONAL -DSYNTHESIS \
 	  --top-module $(TOP) -Mdir build/gl/obj -o ../pemu_sim $(NETLIST) build/gl/comb_cells.v $(GL_MODELS) \
-	  $(CURDIR)/chip.cpp $(CURDIR)/main.cpp $(CURDIR)/usb.cpp -CFLAGS "-I$(CURDIR)"
+	  $(CURDIR)/chip.cpp $(CURDIR)/main.cpp $(CURDIR)/usb.cpp $(CURDIR)/board.cpp -CFLAGS "-I$(CURDIR)"
 
 clean:
 	rm -rf build

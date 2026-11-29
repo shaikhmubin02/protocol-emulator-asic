@@ -121,6 +121,8 @@ separately in OCaml, and most of the testing compares the two:
 - `test/` - cocotb tests
 - `formal/` - property wrappers for the induction proofs
 - `sim/` - the chip under Verilator with Linux software on the other end
+- `board/` - MicroPython for the demo board: the host library and the bring-up checks, tested
+  against the simulated chip
 - `docs/info.md` - Tiny Tapeout datasheet page
 - `scripts/` - setup and helper scripts
 

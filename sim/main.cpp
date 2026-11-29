@@ -13,6 +13,8 @@
 //                             exported over USB/IP (default port 3240) for Linux's vhci_hcd;
 //                             attach it with usbip_attach.py
 //   pemu_sim usb --selftest   enumerated and read by this program instead
+//   pemu_sim board [port]     the bare chip's pins, as the demo board's processor sees them,
+//                             for the MicroPython host code in board/ (default port 3336)
 //
 // The firmware hex files are read from build/ (the Makefile assembles them).
 
@@ -32,6 +34,7 @@
 #include <string>
 #include <vector>
 
+#include "board.h"
 #include "chip.h"
 #include "usb.h"
 
@@ -352,6 +355,7 @@ int main(int argc, char** argv) {
   if (cmd == "jtag") return self ? selftest() : serve_jtag(argc > 2 ? std::atoi(argv[2]) : 3335);
   if (cmd == "modbus") return self ? modbus_selftest() : serve_modbus();
   if (cmd == "usb") return self ? usb::selftest() : usb::serve(argc > 2 ? std::atoi(argv[2]) : 3240);
-  std::fprintf(stderr, "usage: pemu_sim jtag [port | --selftest] | modbus [--selftest] | usb [port | --selftest]\n");
+  if (cmd == "board") return board::serve(argc > 2 ? std::atoi(argv[2]) : 3336);
+  std::fprintf(stderr, "usage: pemu_sim jtag [port | --selftest] | modbus [--selftest] | usb [port | --selftest] | board [port]\n");
   return 2;
 }

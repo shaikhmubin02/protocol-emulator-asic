@@ -26,6 +26,8 @@ Chip::Chip() : top_(new Vtt_um_shaikhmubin02_pemu) {
 
 Chip::~Chip() { top_->final(); }
 
+void Chip::reset(bool low) { top_->rst_n = low ? 0 : 1; }
+
 uint8_t Chip::uo() const { return top_->uo_out; }
 uint8_t Chip::uio_out() const { return top_->uio_out; }
 uint8_t Chip::uio_oe() const { return top_->uio_oe; }

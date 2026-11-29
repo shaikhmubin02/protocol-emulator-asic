@@ -49,6 +49,15 @@ class Chip {
   // whatever is waiting in an engine's outbox
   std::vector<uint16_t> receive(int engine);
 
+  // For a host outside this program (pemu_sim board): it drives the host port's pins itself,
+  // ui[2:0] = MOSI, CSn, SCK, instead of write() and read(), and it holds rst_n low or lets go.
+  void host_pins(uint8_t ui) {
+    sck_ = ui & 1;
+    cs_n_ = (ui >> 1) & 1;
+    mosi_ = (ui >> 2) & 1;
+  }
+  void reset(bool low);
+
  private:
   std::unique_ptr<Vtt_um_shaikhmubin02_pemu> top_;
   uint64_t cycle_ = 0;
