@@ -6,7 +6,7 @@
 ;   [7:0] a byte to send
 ;   bit 15 set: bit time, whole clock cycles in [14:0] (starts at BIT)
 ;   bit 14 set: bit time, the fraction in 1/256 of a cycle in [7:0]
-; Set the bit time while the line is idle. At 50 MHz: 115200 baud = 434 + 8/256 cycles,
+; Set the bit time while the line is idle. At 50 MHz: 115200 baud = 434 + 7/256 cycles,
 ; 9600 baud = 5208 + 85/256.
 
 .equ BIT 10
