@@ -32,7 +32,28 @@ build/%.fabric: $(FABRIC)
 	@mkdir -p build
 	$(FABRIC) $* > $@
 
+# The same harness around the signed-off gate-level netlist instead of the RTL:
+#   make gl NETLIST=<tt_um_shaikhmubin02_pemu.v from the gds run> CELLS=<the PDK's sg13cmos5l_stdcell.v>
+# then run a demo with PEMU_SIM=build/gl/pemu_sim. The cell models are the ones the netlist
+# lockstep uses (scripts/equiv/lockstep/run.sh); -DSYNTHESIS is explained there.
+GL_MODELS = ../test/sim_models.v ../test/models/RM_IHPSG13_1P_core_behavioral_bm_bist.v \
+            ../test/models/RM_IHPSG13_1P_256x16_c2_bm_bist.v ../scripts/equiv/cells_seq_nolatch.v
+
+gl: build/gl/pemu_sim $(FIRMWARE:%=build/%.hex) $(CONFIGS:%=build/%.fabric)
+
+build/gl/comb_cells.v: $(CELLS)
+	@test -n "$(CELLS)" || { echo "usage: make gl NETLIST=... CELLS=..."; exit 1; }
+	@mkdir -p build/gl
+	python3 ../scripts/equiv/comb_cells.py $(CELLS) $@
+
+build/gl/pemu_sim: $(NETLIST) build/gl/comb_cells.v $(GL_MODELS) chip.cpp chip.h main.cpp usb.cpp usb.h
+	@test -n "$(NETLIST)" || { echo "usage: make gl NETLIST=... CELLS=..."; exit 1; }
+	$(VERILATOR) --cc --exe --build -j 1 -O1 --no-timing -Wno-fatal -Wno-lint -Wno-style -Wno-LATCH \
+	  -Wno-UNOPTFLAT -Wno-TIMESCALEMOD -Wno-COMBDLY -Wno-STMTDLY -Wno-MULTIDRIVEN -DFUNCTIONAL -DSYNTHESIS \
+	  --top-module $(TOP) -Mdir build/gl/obj -o ../pemu_sim $(NETLIST) build/gl/comb_cells.v $(GL_MODELS) \
+	  $(CURDIR)/chip.cpp $(CURDIR)/main.cpp $(CURDIR)/usb.cpp -CFLAGS "-I$(CURDIR)"
+
 clean:
 	rm -rf build
 
-.PHONY: all clean
+.PHONY: all gl clean

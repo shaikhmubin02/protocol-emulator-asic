@@ -9,9 +9,11 @@
 # with USBIP_VHCI_HCD and USB_HID (WSL2's has both); lsusb (usbutils) is used if present.
 set -euo pipefail
 cd "$(dirname "$0")"
-make -s
+# PEMU_SIM=build/gl/pemu_sim runs it on the signed-off gate-level netlist instead (make gl).
+pemu_sim=${PEMU_SIM:-./build/pemu_sim}
+[ -n "${PEMU_SIM:-}" ] || make -s
 log=build/usb.log
-./build/pemu_sim usb > "$log" &
+"$pemu_sim" usb > "$log" &
 sim=$!
 port=""
 cleanup() {

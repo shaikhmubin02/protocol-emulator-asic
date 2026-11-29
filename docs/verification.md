@@ -206,7 +206,7 @@ in the netlist file.
 ## 8. Unmodified Linux software on the other end
 
 **Claim.** Software I did not write works with the chip's RTL, driven only through its pins under
-Verilator (`sim/`).
+Verilator (`sim/`), and with the signed-off gate-level netlist in place of the RTL.
 
 **Why to believe it.** OpenOCD, through its remote_bitbang driver, finds the TAP of `jtag_tap.s`
 (IDCODE 0x1c0ffee1) and writes and reads its USER register. `mbpoll` reads, writes and reads back
@@ -214,15 +214,21 @@ holding registers of `modbus.s` through a pseudo-terminal. The Linux kernel's ow
 enumerates the chip as a keyboard through USB/IP and `vhci_hcd`: `lsusb` lists it, `usbhid` binds
 to it, and a program turns Caps Lock on through hidraw and reads back "hello from the chip". In
 that run, 197 answers came 3.50 to 3.56 bit times after the host's packet (USB allows 2 to 6.5).
+All three also run on the netlist of the signing-off gds run (`make gl` in `sim/`), about five
+times slower in simulation, and each program's self-test (`pemu_sim jtag --selftest`, and the same
+for `modbus` and `usb`) gives the same results on both, cycle counts included.
 
 **A real find.** The first time, all the key reports went to the kernel's console and none to my
 program, because the console keyboard handler opens the device at once. The board now starts
 typing when the host turns Caps Lock on, which makes the demo work in both directions.
 
 **What it does not cover.** The chip is a simulation, not hardware, and the USB keyboard needs a
-processor next to the chip that holds the descriptors (modelled at the SPI port's real speed).
+processor next to the chip that holds the descriptors (modelled at the SPI port's real speed). The
+netlist runs without delays, so this is not a timing check.
 
-**Command.** `bash sim/demo_jtag.sh`, `bash sim/demo_modbus.sh`, `sudo bash sim/demo_usb.sh`.
+**Command.** `bash sim/demo_jtag.sh`, `bash sim/demo_modbus.sh`, `sudo bash sim/demo_usb.sh`. On
+the netlist: `make gl NETLIST=... CELLS=...` in `sim/`, then the same scripts with
+`PEMU_SIM=build/gl/pemu_sim`.
 **To make it fail:** change the IDCODE words `sim/main.cpp` hands the TAP, and OpenOCD reports
 an unexpected IDCODE.
 
