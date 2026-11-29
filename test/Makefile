@@ -19,16 +19,27 @@ COMPILE_ARGS    += -DFUNCTIONAL
 else
 
 # Gate level simulation:
-SIM_BUILD				= sim_build/gl
 COMPILE_ARGS    += -DGL_TEST
-COMPILE_ARGS    += -DFUNCTIONAL
 COMPILE_ARGS    += -DSIM
+ifeq ($(SDF),)
+SIM_BUILD				= sim_build/gl
+COMPILE_ARGS    += -DFUNCTIONAL
+else
+# with the delays of an SDF file from the sign-off timing analysis (one per corner): the cell
+# models' delay paths are kept (-gspecify, and no FUNCTIONAL, which the SRAM model needs for
+# its access time) and filled in from the file. SDF and GL_NETLIST are the files
+# scripts/timing_sim/icarus_sdf.py writes (Icarus needs some names and entries in another form).
+SIM_BUILD				= sim_build/sdf
+COMPILE_ARGS    += -gspecify -ginterconnect -DSDF
+COCOTB_PLUSARGS += +sdf=$(SDF) -sdf-warn
+endif
 VERILOG_SOURCES += $(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_io/verilog/sg13cmos5l_io.v
 VERILOG_SOURCES += $(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_stdcell.v
 VERILOG_SOURCES += $(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_udp.v
 
 # this gets copied in by the GDS action workflow
-VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
+GL_NETLIST      ?= $(PWD)/gate_level_netlist.v
+VERILOG_SOURCES += $(GL_NETLIST)
 
 endif
 

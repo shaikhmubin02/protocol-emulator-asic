@@ -6,12 +6,25 @@
 */
 module tb ();
 
+`ifndef SDF
   // Dump the signals to a FST file. You can view it with gtkwave or surfer.
   initial begin
     $dumpfile("tb.fst");
     $dumpvars(0, tb);
     #1;
   end
+`else
+  // Timed gate-level simulation (make GATES=yes SDF=<file>): the netlist's cell and wire
+  // delays from the SDF file the sign-off timing analysis wrote.
+  reg [8*1024-1:0] sdf_file;
+  initial begin
+    if (!$value$plusargs("sdf=%s", sdf_file)) begin
+      $display("SDF: no +sdf=<file>");
+      $finish;
+    end
+    $sdf_annotate(sdf_file, user_project);
+  end
+`endif
 
   // Wire up the inputs and outputs:
   reg clk;

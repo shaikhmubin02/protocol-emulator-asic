@@ -4,16 +4,22 @@
 # Drives the chip only through its pins, like a board would: everything goes over the host
 # SPI port (ui[0] SCK, ui[1] CSn, ui[2] MOSI, uo[7] MISO). Address map: hw/src/chip.ml.
 
+import bisect
 import os
 import random
 import re
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, FallingEdge
+from cocotb.triggers import ClockCycles, Edge, FallingEdge, RisingEdge, with_timeout
+from cocotb.utils import get_sim_time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HALF = 4  # SCK = clk/8
+CLOCK_PS = int(os.environ.get("CLOCK_PS", "20000"))  # 50 MHz
+# timed gate-level simulation only: clock periods for test_clock_sweep and test_clock_sweep_debug
+SWEEP_PS = [int(p) for p in os.environ.get("SWEEP_PS", "").split(",") if p]
+SWEEP_DEBUG_PS = [int(p) for p in os.environ.get("SWEEP_DEBUG_PS", "").split(",") if p] or SWEEP_PS
 
 CHIP_ID = 0x5045
 
@@ -126,13 +132,14 @@ class Board:
         return (await self.read(addr))[0]
 
 
-async def start(dut):
-    cocotb.start_soon(Clock(dut.clk, 20, unit="ns").start())
+async def start(dut, period_ps=CLOCK_PS):
+    cocotb.start_soon(Clock(dut.clk, period_ps, unit="ps").start())
     dut.ena.value = 1
     dut.ui_in.value = 0b010  # CSn high
     dut.uio_in.value = 0
     dut.rst_n.value = 0
     await ClockCycles(dut.clk, 5)
+    await FallingEdge(dut.clk)  # like every input, away from the rising edge
     dut.rst_n.value = 1
     board = Board(dut)
     cocotb.start_soon(board.drive())
@@ -251,7 +258,19 @@ async def test_debug_breakpoint_join_step(dut):
     """uart.s on engines 0-2. A breakpoint on engine 1's pull stops engines 0 and 2 too (join);
     one step takes the host byte into r0, the host replaces it, and after resume the UART sends
     the replacement."""
-    b = await start(dut)
+    await debug_join_step(dut)
+
+
+@cocotb.test(skip=not SWEEP_DEBUG_PS)
+@cocotb.parametrize(period_ps=SWEEP_DEBUG_PS or [CLOCK_PS])
+async def test_clock_sweep_debug(dut, period_ps):
+    # timed gate-level only, like test_clock_sweep. The debugger's register write uses the host
+    # port's write address, where the slowest paths of the sign-off analysis start
+    await with_timeout(cocotb.start_soon(debug_join_step(dut, period_ps)), 40000 * period_ps, "ps")
+
+
+async def debug_join_step(dut, period_ps=CLOCK_PS):
+    b = await start(dut, period_ps)
     for e in range(3):
         await b.write(program(e), firmware("uart.hex"))
     await b.write(glob(8), [0b100 | 1])
@@ -461,7 +480,20 @@ async def test_four_protocols_at_once(dut):
     """All four engines at once, each a different protocol, through the pins only: SPI master
     (engine 0), UART looped back (engine 1), I2C master with a repeated START (engine 2) and
     1-Wire reading a ROM ID (engine 3), against device models on the far side."""
-    b = await start(dut)
+    await four_protocols(dut)
+
+
+# Timed gate-level simulation only (make GATES=yes SDF=<file> SWEEP_PS=20000,18000,...): the
+# four protocols once per clock period, to find the fastest clock the delays allow.
+@cocotb.test(skip=not SWEEP_PS)
+@cocotb.parametrize(period_ps=SWEEP_PS or [CLOCK_PS])
+async def test_clock_sweep(dut, period_ps):
+    # it passes in 74,531 cycles; a clock too fast for the delays fails or times out
+    await with_timeout(cocotb.start_soon(four_protocols(dut, period_ps)), 90000 * period_ps, "ps")
+
+
+async def four_protocols(dut, period_ps=CLOCK_PS):
+    b = await start(dut, period_ps)
     spi = SpiTarget([0x12, 0x34, 0x56])
     i2c = I2cTarget(0x50)
     i2c.mem[0x11] = 0x77
@@ -501,7 +533,7 @@ async def test_four_protocols_at_once(dut):
                 n = min(2 - inbox, len(pending[e]))
                 await b.write(mailbox(e), pending[e][:n])
                 del pending[e][:n]
-    dut._log.info(f"{b.cycle} cycles; replies {got}")
+    dut._log.info(f"{b.cycle} cycles at {period_ps} ps; replies {got}")
     assert got[0] == want[0] and spi.received == [0xA5, 0x3C, 0xF0], (got[0], spi.received)
     assert got[1] == want[1], got[1]
     assert got[2] == want[2] and i2c.mem[0x10:0x12] == [0x5A, 0x6B], (got[2], i2c.mem[0x10:0x12])
@@ -735,3 +767,54 @@ async def test_post_spdif_tx(dut):
     dut._log.info(f"subframes {[(n, hex(v), p) for n, v, p in found]}")
     assert [n for n, _, _ in found[:4]] == ["B", "W", "M", "W"]
     assert [v for _, v, _ in found[:4]] == samples[:4] and all(p for _, _, p in found[:4])
+
+
+# ---- timed gate-level simulation only (make GATES=yes SDF=<file>, see scripts/timing_sim)
+
+
+@cocotb.test(skip="sdf" not in cocotb.plusargs)
+async def test_sdf_delays(dut):
+    """Checks that the SDF's delays are in effect: measures, in the running simulation, how long
+    an SRAM read takes from the SRAM's clock pin and compares it with the file that was loaded
+    (a file that did not load, or delays Icarus ignored, fail here). Also reports when the clock
+    reaches that SRAM and how long the chip takes from its clock pin to MISO."""
+    sdf = open(cocotb.plusargs["sdf"]).read()
+    m = re.search(r"\(INSTANCE engine0__sram\)\s*\(DELAY\s*\(ABSOLUTE\s*"
+                  r"\(IOPATH A_CLK A_DOUT \(([0-9.:]+)\) \(([0-9.:]+)\)\)", sdf)
+    want = sorted(round(float(t.split(":")[1]) * 1000) for t in m.groups())  # typical, ps
+    b = await start(dut)
+    sram = dut.user_project.engine0__sram  # the name icarus_sdf.py gives \engine0.sram
+    words = [0x0000, 0xFFFF] * 8
+    await b.write(program(0), words)
+
+    def now():
+        return round(get_sim_time(unit="ps"))
+
+    clk, sram_clk, sram_out, uo = [], [], [], []
+
+    async def stamp(trigger, times):
+        while True:
+            await trigger()
+            times.append(now())
+
+    tasks = [cocotb.start_soon(stamp(lambda: RisingEdge(dut.clk), clk)),
+             cocotb.start_soon(stamp(lambda: RisingEdge(sram.A_CLK), sram_clk)),
+             cocotb.start_soon(stamp(lambda: Edge(sram.A_DOUT), sram_out)),
+             cocotb.start_soon(stamp(lambda: Edge(dut.uo_out), uo))]
+    assert await b.read(program(0), len(words)) == words
+    for t in tasks:
+        t.cancel()
+
+    def since(events, refs):
+        return [t - refs[bisect.bisect_right(refs, t) - 1] for t in events if refs and refs[0] <= t]
+
+    read = since(sram_out, sram_clk)
+    arrive = since(sram_clk, clk)
+    miso = since(uo, clk)
+    dut._log.info(f"SRAM read, clock pin to data: {len(read)} reads, {sorted(set(read))} ps; "
+                  f"the SDF's two values (rise and fall) are {want} ps")
+    dut._log.info(f"clock pin of the chip to the SRAM's clock pin: {min(arrive)} to {max(arrive)} ps")
+    dut._log.info(f"clock pin of the chip to MISO changing: {min(miso)} to {max(miso)} ps")
+    assert len(read) >= 8, read
+    # the cell models keep time to 10 ps, so a delay can be rounded by up to 5 ps
+    assert all(min(abs(r - w) for w in want) <= 10 for r in read), (read, want)
