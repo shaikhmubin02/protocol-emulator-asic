@@ -8,7 +8,7 @@
 #                                                  at 50 MHz); PIN=level sticks a pin, a fault
 #   PEMU_SIM=build/gl/pemu_sim bash board/sim_test.sh  on the gate-level netlist (make gl in sim/)
 # 4 cycles per access is the fastest the host port allows (SCK = clk/8). Runs the host code
-# in MicroPython (the unix port) if it is installed, else in Python 3.
+# in MicroPython (the unix port) if it is installed, else in Python 3; PY=python3 picks one.
 set -euo pipefail
 cd "$(dirname "$0")"
 cycles=${1:-50}
@@ -22,8 +22,9 @@ case $pemu_sim in /*) ;; *) pemu_sim=../sim/$pemu_sim ;; esac
 sim=$!
 trap 'kill $sim 2>/dev/null || true' EXIT
 for _ in $(seq 50); do grep -q 127.0.0.1 build/sim_board.log && break; sleep 0.1; done
-py=$(command -v micropython || command -v python3)
+py=${PY:-$(command -v micropython || command -v python3)}
 echo "== $py, $cycles cycles per pin access, ${PEMU_SIM:-build/pemu_sim}"
+"$py" -c 'import sys; print(sys.implementation.name, sys.version)'
 rc=0
 "$py" sim_run.py "$port" "$cycles" "$@" || rc=$?
 wait $sim 2>/dev/null || true

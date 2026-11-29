@@ -14,7 +14,7 @@ sim_board.py for the simulated chip):
     uio()                    the uio pads as a byte
     uio_drive(value, mask)   drive the uio pins in mask (the others are left to the chip)
     reset(low)               hold rst_n low (True) or let it go (False)
-    sleep_us(us), ticks_us()
+    sleep_us(us), ticks_us(), ticks_diff(a, b)   wait, read and subtract a microsecond timer
 """
 
 SCK = 1

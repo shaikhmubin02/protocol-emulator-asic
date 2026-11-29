@@ -11,10 +11,10 @@ tested before there is a board.
 | `tt_board.py` | the chip's pins on the demo board: selects the design, runs its clock (50 MHz) and resets it with the board's SDK; the host port is bit-banged through the RP2350's SIO registers |
 | `sim_board.py` | the same pins over TCP from `pemu_sim board` (`sim/board.cpp`) |
 | `bringup.py` | the checks |
-| `fw/pins.s`, `fw/count.s` | two small programs for the checks, which also load `echo.s` and `uart.s` from `hw/firmware` |
+| `fw/pins.s`, `fw/count.s` | two small programs for the checks, which also load `uart.s` from `hw/firmware` and `echo.s` from `hw/firmware/examples` |
 | `sim_test.sh`, `sim_run.py` | the checks against the simulated chip |
 
-`pemu.py` needs only a board object with seven small methods (listed at its top), so it works the
+`pemu.py` needs only a board object with eight small methods (listed at its top), so it works the
 same on the board, in the simulator and on a PC.
 
 ## The checks
@@ -64,7 +64,7 @@ calls that select the design, set the clock and reset it.
     PEMU_SIM=build/gl/pemu_sim bash board/sim_test.sh    # the netlist (make gl in sim/ first)
 
 It runs the host code in MicroPython's unix port if it is installed (`apt install micropython`),
-else in Python 3. `pemu_sim board` keeps the chip's clock running, as the board does: each pin
+else in Python 3 (`PY=python3` picks it). `pemu_sim board` keeps the chip's clock running, as the board does: each pin
 access takes 50 cycles (1 us at 50 MHz) unless the first argument says otherwise; 4 is the fastest
 the host port allows. Further arguments stick pins, as a faulty board or chip would, to show
 which checks find it: `bash board/sim_test.sh 8 uio5=1`.
