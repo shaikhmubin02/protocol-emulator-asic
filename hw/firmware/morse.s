@@ -14,11 +14,13 @@
 ; meanwhile come out late, but they only write 0 to pins that are already 0.
 ;
 ; Host: the tick, half the sidetone's period, in cycles (32 to 32767; 31250 is 800 Hz at 50 MHz);
-; the ticks in a dot (96 with that tick is 60 ms, 20 words a minute; a dot must be at least 400
-; cycles, the time to look up a character); then text, one ASCII character a word. Lower case is
-; sent as upper case, a space makes the space between two words, and a character with no signal
-; is skipped (each such character in a row adds up to 160 cycles to the look-up). While the inbox
-; is empty the key stays up a dot at a time, so the host keeps it fed within a message.
+; the ticks in a dot (96 with that tick is 60 ms, 20 words a minute); then text, one ASCII
+; character a word. Lower case is sent as upper case, a space makes the space between two words,
+; and a character with no signal is skipped. Looking up a character takes up to about 160 cycles,
+; and each character with no signal skipped before it adds as much again; that has to fit into the
+; 2 dots of silence after a letter, so a dot of 400 cycles or more leaves room for a few skipped
+; ones. While the inbox is empty the key stays up a dot at a time, so the host keeps it fed within
+; a message.
 ;
 ; r7 the next tick   r6 the tick   r5 ticks in a dot   r4 the pins (bit 0 key, bit 1 tone)
 ; r3 2 while the key is down (flips the tone each tick), else 0   r2 dots   r1 the signal: its

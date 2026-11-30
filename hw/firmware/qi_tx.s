@@ -10,8 +10,8 @@
 ; packet is a preamble of 11 to 25 ONE bits, the header, the message and a checksum, the XOR of
 ; the header and the message bytes. Table 25: the message size follows from the header, and the
 ; program works it out. After a packet the line goes back to 0 (the modulator off), and it stays
-; there for at least 7 ms, the target t_silent of 5.1.3.5 (at least 6 ms), before the next
-; preamble.
+; there for at least 7 ms, the target t_silent of Table 17 (5.1.3.3; at least 6 ms), before the
+; next preamble.
 ;
 ; Pin: p8 (uo[0]) to the communications modulator.
 ; Host: the half-bit tick in cycles (12500 for 2 kHz at 50 MHz) and the preamble's length in bits

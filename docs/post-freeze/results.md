@@ -1,13 +1,14 @@
 # Protocols after the RTL freeze: results
 
 Every protocol from the pool (`pool.md`) that I have attempted so far, with the prediction I
-wrote before the freeze next to what happened. The hardware is the frozen RTL (tag
+wrote before the freeze next to what happened, and below them the ones from `next.md`, whose
+predictions I wrote after the freeze but before their firmware. The hardware is the frozen RTL (tag
 `rtl-freeze-2026-11-26`); everything here is firmware in `hw/firmware` and, where noted, a LUT
 fabric configuration in `hw/post`. I keep this page up to date as I go, failures included.
 
 How each one is checked:
 - the firmware runs on the engine RTL in lockstep with the reference model, cycle by cycle
-  (`hw/test/test_post.ml`, `test_post2.ml`, `test_usb.ml`, `test_planned.ml`), against a model of the other end that I wrote from the protocol's
+  (`hw/test/test_post.ml`, `test_post2.ml`, `test_usb.ml`, `test_planned.ml`, `test_next.ml`), against a model of the other end that I wrote from the protocol's
   specification (`hw/test/*_node.ml`);
 - where the pair makes sense, two engines run the two ends against each other;
 - where a stock sigrok decoder exists, the recorded pins are decoded by it and compared with
@@ -45,6 +46,14 @@ How each one is checked:
 | MDIO clause 22 | fits | works: reads and writes to a PHY model written from IEEE 802.3 clause 22 (the PHY identifier, the control, status and advertisement registers), a read from an absent PHY gives FFFF, a write to a read-only register changes nothing; MDC 2.08 MHz (at most 2.5 allowed), high and low 240 ns (at least 160), MDIO steady from 80 ns before each rising edge | 85 | agrees on every read and write |
 | SD card (SPI mode), nRF24L01+, LoRa SX1276 | host-driven over the existing SPI controller: no new engine firmware, labelled as such | works, with `spi_master.s` unchanged and the host running each device's protocol, against models written from the SD Physical Layer Simplified Specification, the nRF24L01+ product specification and the SX1276 datasheet. SD card: 80 clocks with CS high, CMD0, CMD8, CRC checking turned on with CMD59, CMD55 and ACMD41 until the card is ready, CMD58 (a high-capacity card), a block written with CMD24 (accepted, then busy) and read back with CMD17, every CRC7 and CRC16 right; the host runs the chip at 5 MHz until the card is ready and has sent its OCR (SCK 333 kHz, where at most 400 kHz is allowed until the card is ready), then at 50 MHz (SCK 3.33 MHz). nRF24L01+: STATUS with every command, registers read and written (the 5-byte addresses least significant byte first), a received packet read with R_RX_PAYLOAD and its flag cleared, a payload loaded and flushed, the FIFO status after each. SX1276: the version register, the frequency registers read and written in one burst (434 MHz, then 868 MHz), a packet written into the FIFO and sent, a received one read out of the FIFO. The radio side of the two radios is not modelled: the test makes packets arrive | 41 (`spi_master.s`) | agrees: the SD card decoder on every command, argument, R1 and both data blocks; the nRF24L01 decoder on every command, STATUS byte, register read, register write and payload; there is no SX1276 decoder, so the SPI decoder reads every byte both ways |
 
+## The protocols of next.md
+
+| Protocol | Prediction | Result | Program words | Outside decoder |
+|---|---|---|---|---|
+| Morse code with a sidetone | fits | works: a keyer for every character of ITU-R M.1677-1 that has an ASCII code (the 26 letters, the 10 figures and 13 punctuation marks), in upper or lower case, skipping the others; read by a receiver written from the Recommendation, every mark and space a whole number of dots, exactly (a dot, a dash of 3, 1 dot inside a letter, 3 between letters, 7 between words); the sidetone a square wave only while the key is down, starting with it. The host sets the speed with two numbers: tested at the shortest tick the program allows (32 cycles, 13 ticks a dot) and with an 800 Hz sidetone (31,250 cycles a half period). 20 words a minute (60 ms dots) is the same program with 96 ticks a dot, not simulated: a dot is 3 million cycles | 200 | agrees on all 60 letters |
+| Qi wireless power, receiver to transmitter | fits, on S/PDIF's biphase-mark configuration | works: that configuration, unchanged, does Qi's differential bi-phase; the engine adds the start bit, the odd parity bit and the stop bit, works out the message size from the header (Table 25) and adds the XOR checksum. 10 packets with 1 to 20 message bytes, covering every size range of Table 25 (Signal Strength, Identification, Extended Identification, Configuration, Control Error, Received Power, Charge Status, two proprietary ones, End Power Transfer), read by a power transmitter written from the Qi v1.2.3 specification: transitions exactly 250 and 500 us apart (2.000 kHz), the line back to 0 after each packet (the modulator off) for 7.5 ms (t_silent: at least 6), the next packet starting 13.0 ms after one ends (t_start: 11.5 to 19). Tested 50 times faster, with an 11-bit preamble, and one packet at the real 2 kHz with a 25-bit preamble | 77, plus S/PDIF's fabric configuration | agrees on every byte it reads; it leaves out the checksum of the 3 packets with an even number of bytes (decoder limit below) |
+| AVR PDI (the chip as the programmer) | fits | works at a 1 MHz PDI_CLK: the enable sequence; LDCS of STATUS and RESET, STCS of CTRL and RESET (the guard time set from 128 bits to 2, the device held in reset and let go); the NVM key; the device ID read with LDS and with REPEAT and LD *(ptr++); SRAM written with STS and with REPEAT and ST *(ptr++) and read back; the pointer register read; two BREAKs, after which the PDI answers again. Against an XMEGA PDI written from the XMEGA AU manual, with the ATxmega128A4U's numbers and the key's byte order from Atmel's AVR1612 driver (the manual does not give it). PDI_CLK is high and low for exactly the half period (25 cycles, and 22 in a second run), the two sides never drive PDI_DATA at once, and the session gives the same result with IDLE bits between the device's response bytes. Programming the flash itself (the NVM controller's commands) is not modelled | 126 | agrees on every instruction, operand and data item, in two recordings around the BREAKs (decoder limit below) |
+
 ## Rates
 
 CAN, HDLC, DMX512, MIDI, JTAG, SWD, S/PDIF, Wiegand, PS/2 and Modbus run at their real rates in
@@ -56,6 +65,9 @@ at the real 19200 bit/s. A faster test is the harder one for the firmware, since
 counts take a larger share of each bit. The USB keyboard runs at the real 1.5 Mbit/s from a
 48 MHz clock; only the waits between transfers are shorter than a real host's (a 20 us bus reset
 instead of 10 ms, which the device sees after 4 us; key polls 200 us apart instead of 10 ms).
+Of the protocols of `next.md`, PDI runs at its real 1 MHz clock, Qi 50 times faster with one
+packet at the real 2 kHz, and Morse at the shortest tick the program allows and about the
+shortest dot, with one run at a real 800 Hz sidetone.
 
 ## What I got wrong, and what the tests found
 
@@ -92,6 +104,15 @@ instead of 10 ms, which the device sees after 4 us; key polls 200 us apart inste
 - USB, in my test models rather than the chip: my host started its next packet the cycle after
   the device's end of packet (USB wants 2 bit times of idle), and my board processor let a key
   report sit in the only transmit buffer while endpoint 0 needed it, which deadlocked.
+- Morse: my first keyer looked a character up just before its first mark, and skipping a
+  character with no signal made the look-up longer than a tick: the space before the next letter
+  came out 33 cycles longer than its 3 dots. It now looks up the next character while the key is up between
+  letters, where a late tick only writes 0 to pins that are already 0. Its first mark was also
+  59 cycles short: the first deadline was too close, the same mistake as in my first CAN
+  transmit.
+- PDI: after a receive, the next clock edge came up to 4 cycles late (high 29 cycles and low 21,
+  where the half period was 25), because the program looked at the next command before sending
+  the IDLE bit that has to follow a receive. It now sends that bit at once.
 
 ## Decoder limits found on the way
 
@@ -123,3 +144,16 @@ did not; the specification settled it each time. The check works around each one
 - SD card: the decoder keeps its state from the first data block (which command it was, that
   the start token came, and the bytes of a block it read), so it follows one data block per
   capture. The SD test makes two captures of one run: the start-up and the write, then the read.
+- Qi: the decoder takes a ONE bit only at the edge that starts the next bit, so it sees a
+  packet's last stop bit only if the line changes after it. Each packet starts with the line at
+  0, the preamble has an even number of transitions and each byte an odd number, so after a
+  packet with an odd number of bytes the line is high and falls when the modulator turns off;
+  after an even number it is already low, no edge comes, and the decoder drops the checksum
+  byte. The specification ends a packet at the second edge of that stop bit (5.1.3), so nothing
+  is missing on the line; the check leaves those 3 checksums out, and my transmitter model reads
+  them.
+- AVR PDI: the decoder (libsigrokdecode 0.5.3, installed with sigrok-cli 0.7.2) stops with a
+  TypeError at a BREAK: at line 484 of its `pd.py` it compares the bit with the string `'0'`,
+  which is never equal, so at line 487 it passes no end sample. The test
+  records the session in two parts, up to the last reply before the BREAKs and from the moment
+  the device has seen the second one; my device model checks the BREAKs.

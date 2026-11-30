@@ -228,9 +228,9 @@ let pdi_note ls (dev : Pdi_node.t) ~from:(i, p, d) =
 ;;
 
 (* With [record], the pads go to <name>.vcd until the last reply before the BREAKs is in, and to
-   <name>_after.vcd from the moment the device has seen the second BREAK: sigrok's avr_pdi
-   decoder (0.7.2) stops at a BREAK (a TypeError at line 487 of its pd.py), so the BREAKs
-   themselves are checked only by the model here. *)
+   <name>_after.vcd from the moment the device has seen the second BREAK: the avr_pdi decoder of
+   libsigrokdecode 0.5.3 (with sigrok-cli 0.7.2) stops at a BREAK (a TypeError at line 487 of its
+   pd.py), so the BREAKs themselves are checked only by the model here. *)
 let pdi_run ?record ?gap ~half session =
   let ls = Lockstep.create (Post_util.load "pdi.s") in
   Option.iter record ~f:(fun name -> Lockstep.record ls ~ns_per_cycle:20. name);

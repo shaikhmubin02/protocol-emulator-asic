@@ -20,7 +20,9 @@ line coding.
 The RTL was frozen on 2026-11-26 (git tag `rtl-freeze-2026-11-26`). Everything added after
 that is firmware and configuration on the same hardware. Before the freeze I published the list
 of protocols I planned to try next, with a prediction for each, and the rule for a random draw
-of protocols I did not plan: [docs/post-freeze/pool.md](docs/post-freeze/pool.md).
+of protocols I did not plan: [docs/post-freeze/pool.md](docs/post-freeze/pool.md). After the
+freeze, before writing their firmware, I added predictions for 22 more:
+[docs/post-freeze/next.md](docs/post-freeze/next.md).
 
 ## What runs on it so far
 
@@ -50,8 +52,10 @@ packet radio (APRS) with Bell 202 audio on three engines, and a USB low-speed ke
 engines that a host written from the USB 2.0 specification enumerates and reads key presses from
 (with a PS/2 keyboard on a third engine, the chip is a PS/2-to-USB keyboard adapter). With no new
 firmware, the host also runs an SD card, an nRF24L01+ radio and an SX1276 LoRa radio through the
-SPI controller. `docs/post-freeze/results.md` has each one next to the prediction I wrote before
-the freeze, what went wrong on the way, and the decoder limits found.
+SPI controller. From `next.md` so far: a Morse code keyer with a sidetone, the packets a Qi
+wireless power receiver sends (on the S/PDIF fabric configuration, unchanged), and an AVR XMEGA
+PDI programmer. `docs/post-freeze/results.md` has each one next to the prediction I wrote before
+trying it, what went wrong on the way, and the decoder limits found.
 
 Engines can be debugged on the chip over the host port: breakpoints, single cycle steps, and
 reading or changing registers while stopped. A breakpoint on one engine can stop the others in
@@ -99,8 +103,8 @@ separately in OCaml, and most of the testing compares the two:
   `scripts/sigrok_check.sh` decodes them with the standard sigrok protocol decoders (UART, SPI,
   I2C, 1-Wire, WS2812, USB, and after the freeze CAN, MIDI, DMX512, LIN, JTAG, SWD, NEC, RC-5,
   S/PDIF, Wiegand, PS/2, Modbus, CEC, DALI, I2S, MDIO, the USB keyboard's whole enumeration,
-  and the SD card, nRF24L01+ and SX1276 that the host runs through the SPI controller). All 78
-  decoded fields agree with what the tests sent and received.
+  the SD card, nRF24L01+ and SX1276 that the host runs through the SPI controller, Morse, Qi
+  and AVR PDI). All 87 decoded fields agree with what the tests sent and received.
 - cocotb tests in `test/` that drive the chip only through its pins, as the board will. They
   also run on the signed-off netlist with the delays its sign-off timing analysis computed
   (`scripts/timing_sim/`): all pass at 50 MHz at the typical and fast corners.

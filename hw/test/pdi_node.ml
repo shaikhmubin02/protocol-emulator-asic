@@ -5,7 +5,8 @@
    - 32.3.1: PDI_DATA held high for longer than the minimum reset pulse width (1 us, datasheet
      Table 36-114) disables the RESET function of the RESET pin, which carries PDI_CLK; then 16
      PDI_CLK cycles with PDI_DATA high enable the PDI; the first must start within 100 us, or the
-     sequence starts over. PDI_CLK low before that resets the device.
+     sequence starts over. Before that the pin is still RESET, so PDI_CLK low resets the device
+     (an inference from the pin's two roles; the model counts such resets).
    - 32.3.2: a clock slower than about 10 kHz is inactivity and disables the PDI (here: no rising
      edge for 100 us).
    - 32.3.3, 32.3.4: frames of a start bit (0), 8 data bits LSB first, even parity and two stop

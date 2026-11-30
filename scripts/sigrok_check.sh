@@ -13,7 +13,7 @@ dune build -j 1 ./test/.pemu_test.inline-tests/inline-test-runner.exe \
     $(cd firmware && ls *.s | sed 's|^|./firmware/|')
 cd _build/default/test
 # the designed-for protocols (test_lockstep.ml) and the ones written after the freeze
-for t in test_lockstep.ml test_post.ml test_post2.ml test_usb.ml test_planned.ml; do
+for t in test_lockstep.ml test_post.ml test_post2.ml test_usb.ml test_planned.ml test_next.ml; do
   PEMU_VCD_DIR="$out" ./.pemu_test.inline-tests/inline-test-runner.exe inline-test-runner pemu_test \
       -only-test "$t" -source-tree-root . -diff-cmd -
 done

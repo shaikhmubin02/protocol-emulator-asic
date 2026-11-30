@@ -400,7 +400,7 @@ CASES = {
     "qi": (["qi:qi=uo0"], [("bytes", "qi=bytes-data", last_hex),
                            ("checksums", "qi=packets-checksum-ok", qi_checksum)]),
     # in two recordings, before and after the BREAKs: the decoder stops at a BREAK (a TypeError
-    # at line 487 of its pd.py in 0.7.2)
+    # at line 487 of its pd.py in libsigrokdecode 0.5.3)
     **{name: (["avr_pdi:reset=uo0:data=uio0"],
               [("insns", "avr_pdi=opcode", pdi_insn), ("prog", "avr_pdi=data-prog", pdi_data),
                ("dev", "avr_pdi=data-dev", pdi_data)])
