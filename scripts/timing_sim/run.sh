@@ -4,7 +4,7 @@
 #
 # Timed gate-level simulation: the cocotb tests on the signed-off netlist, with the delays the
 # sign-off timing analysis wrote for one corner. Icarus Verilog (13) runs it; loading the SDF
-# takes it about half an hour, then it simulates about 300 cycles a second.
+# takes it 20 to 30 minutes, then it simulates 100 to 300 cycles a second.
 #
 #   python3 scripts/timing_sim/fetch_sdf.py <owner/repo> <gds run id> gds   # once
 #   bash scripts/timing_sim/run.sh gds/runs/wokwi typ                        # every test at 50 MHz

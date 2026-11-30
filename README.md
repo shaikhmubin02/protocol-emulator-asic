@@ -98,9 +98,12 @@ separately in OCaml, and most of the testing compares the two:
 - An outside check: the protocol tests can record the RTL's pins as waveforms, and
   `scripts/sigrok_check.sh` decodes them with the standard sigrok protocol decoders (UART, SPI,
   I2C, 1-Wire, WS2812, USB, and after the freeze CAN, MIDI, DMX512, LIN, JTAG, SWD, NEC, RC-5,
-  S/PDIF, Wiegand, PS/2, Modbus, CEC, DALI, and the USB keyboard's whole enumeration). All 60
+  S/PDIF, Wiegand, PS/2, Modbus, CEC, DALI, I2S, MDIO, the USB keyboard's whole enumeration,
+  and the SD card, nRF24L01+ and SX1276 that the host runs through the SPI controller). All 78
   decoded fields agree with what the tests sent and received.
-- cocotb tests in `test/` that drive the chip only through its pins, as the board will.
+- cocotb tests in `test/` that drive the chip only through its pins, as the board will. They
+  also run on the signed-off netlist with the delays its sign-off timing analysis computed
+  (`scripts/timing_sim/`): all pass at 50 MHz at the typical and fast corners.
 - The signed-off netlist against the RTL (`scripts/equiv/`): formally with Yosys (7059 of 7203
   matched points proven; the 144 at the mailbox FIFO heads and in the host's read data are
   tested, not proven), and in simulation, both under
@@ -166,6 +169,12 @@ cell models:
     PEMU_SIM=build/gl/pemu_sim bash demo_jtag.sh
     PEMU_SIM=build/gl/pemu_sim bash demo_modbus.sh
     sudo env PEMU_SIM=build/gl/pemu_sim bash demo_usb.sh
+
+The cocotb tests on the signed-off netlist with the delays of one corner (typ, fast or slow),
+from the gds run's SDF files (loading one takes Icarus 20 to 30 minutes):
+
+    python3 scripts/timing_sim/fetch_sdf.py <owner/repo> <gds run id> gds
+    bash scripts/timing_sim/run.sh gds/runs/wokwi typ
 
 Started from the Tiny Tapeout [ttihp-verilog-template](https://github.com/TinyTapeout/ttihp-verilog-template/tree/cmos5l).
 

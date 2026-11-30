@@ -157,10 +157,11 @@ placement in cycles.
 **Command.** `bash scripts/sigrok_check.sh` (needs `sigrok-cli`). **To make it fail:** change a
 baud constant in a recorded firmware.
 
-## 6. Through the pins, and on the gate-level netlist
+## 6. Through the pins, on the gate-level netlist, and with its delays
 
 **Claim.** The chip works when driven only through its pins, and the signed-off gate-level netlist
-gives the same results as the RTL.
+gives the same results as the RTL, also with the delays the sign-off timing analysis computed
+for it, at 50 MHz at the typical and fast corners.
 
 **Why to believe it.** The cocotb tests in `test/test.py` load programs over the SPI host port as
 a board would: four protocols running at once against Python device models, the debugger's
@@ -170,11 +171,43 @@ ran the 6 that existed then and they passed (5 on the netlist; the power-up test
 gate level), and the 4 post-freeze tests pass on the same netlist locally, with
 the same results as on the RTL.
 
-**What it does not cover.** The gate-level simulation has no delays, so it is not a timing check;
-timing is signed off by static analysis in the flow. The tests are directed and few.
+The signing-off gds run also wrote an SDF file for each corner: the timing analysis's delay for
+every cell and wire of exactly the submitted netlist, from the routed layout. `scripts/timing_sim/`
+loads one into Icarus Verilog under the same tests. Icarus reads only part of SDF, so
+`icarus_sdf.py` rewrites the form, not the timing. It renames the 1,508 instances whose names
+contain a dot (the SRAMs, the fabric's latches, some tie cells), which Icarus cannot find. Where a
+cell's delay depends on its other inputs, it keeps the largest, and each SRAM gets one read delay,
+the largest of its 16 bits. Then it checks that the netlist is otherwise unchanged and that all
+92,230 wire delays are as in the file. `test_sdf_delays` measures an SRAM read in the running
+simulation and compares it with the file: 1.88 and 1.93 ns at the fast corner, 3.03 and 3.12 ns
+at the typical one and 5.08 and 5.22 ns at the slow one, as the file says to within the 10 ps the
+cell models keep time in. Without the file it measures 0 and fails.
 
-**Command.** `cd test && make`, and `make GATES=yes` with the netlist from the gds run. **To make
-it fail:** change a program word a test loads.
+With the delays, all 9 tests that run at gate level pass at 50 MHz at the typical and fast
+corners, with the same replies as on the RTL (the four-protocol test also in the same 74,531
+cycles). Two tests, the four protocols and the debugger's register write, then run at shorter
+clock periods. At the typical corner, where the analysis's longest path needs 15.0 ns, the
+four-protocol test passes down to 11 ns and fails from 9 ns, and the debugger test passes down to
+10 ns and fails from 8 ns, with wrong data, unknown values on the pins or no answer. On the RTL,
+without delays, the four-protocol test passes at 9, 7 and 5 ns and the debugger test at 8, 6 and
+5 ns, so the failures come from the delays: the simulation does catch a clock too fast for the
+paths a test uses. At the fast corner, where the analysis needs 9.8 ns, both pass down to 8.5 ns, the shortest I ran. At the
+slow corner (1.08 V, 125 C) both pass at every period from 24 ns down to 20 ns, although the
+analysis finds paths there up to 3.9 ns longer than 20 ns. A test passes there as long as nothing
+it checks depends on those paths arriving in time; the analysis covers every path, a test only
+some.
+
+**What it does not cover.** Icarus does not run timing checks, so a setup or hold violation shows
+only if it changes something a test reads, and the tests use only some paths. A pass at a clock
+period says the paths those tests use are fast enough, not that every path is: the static timing
+analysis is the check for that and stays the sign-off. The delays are the flow's estimates for
+three corners, not measurements. The tests are directed and few.
+
+**Command.** `cd test && make`, and `make GATES=yes` with the netlist from the gds run. With the
+delays: `python3 scripts/timing_sim/fetch_sdf.py <owner/repo> <gds run id> gds`, then
+`bash scripts/timing_sim/run.sh gds/runs/wokwi typ` (20 to 30 minutes to load the file, then 100
+to 300 cycles a second). **To make it fail:** change a program word a test loads; for the delay
+check, run `test_sdf_delays` without loading the file.
 
 ## 7. The RTL against the netlist
 
@@ -270,7 +303,7 @@ proof.
 | 3. SAT proofs | the ALU and each fabric configuration against its rule | whether the rule is the right line coding | `cd hw && dune build @runtest` |
 | 4. Models of the other end | firmware errors at the pins, timing limits | my own misreading of a specification | `cd hw && dune build @runtest` |
 | 5. sigrok decoders | disagreement with an outside reading (78 of 78 agree) | edge placement; protocols with no decoder | `bash scripts/sigrok_check.sh` |
-| 6. cocotb, RTL and netlist | host port and pins, the netlist | timing (no delays) | `cd test && make` |
+| 6. cocotb, RTL and netlist, with the sign-off delays | host port and pins, the netlist, delays on the paths the tests use | paths the tests do not use (static timing covers them) | `cd test && make`; `bash scripts/timing_sim/run.sh` |
 | 7. RTL vs netlist | a netlist that differs: 7,059 of 7,203 points proved, 80.1 million cycles equal | the 144 points at the mailbox FIFO heads and in the host's read data are tested, not proved | `bash scripts/equiv/run.sh` |
 | 8. Linux software | protocols as real software uses them | hardware, real pads and hosts | `sudo bash sim/demo_usb.sh` |
 | 9. Mutation | gaps in layers 1 to 3 (497: 9 survivors exposed 5 gaps, now closed; 11 argued; 0 open) | wrong ideas; firmware errors | `python3 scripts/mutate.py run` |
@@ -279,7 +312,9 @@ proof.
 
 - Silicon. Pad delays, the SRAM's analog behaviour, clock quality and the 3.3 V board are not
   simulated here.
-- Timing closure: it comes from the flow's static timing analysis.
+- Timing closure: it comes from the flow's static timing analysis, and holds at 50 MHz at the
+  typical and fast corners only; at the slow corner the chip is good for about 42 MHz
+  (`docs/info.md`). The timed simulation checks only the paths the tests use.
 - A misreading of a specification shared by my model, my tests and me. The decoders and the Linux
   software are my defence, and they cover some protocols, not all.
 - The 144 points of the netlist check at the mailbox FIFO heads and in the host's read data: tested,

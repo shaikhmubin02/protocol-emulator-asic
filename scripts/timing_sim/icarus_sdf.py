@@ -9,11 +9,11 @@ Icarus reads a subset of SDF, so this script changes the form, never a cell or a
   divider becomes '/'.
 - Icarus skips conditional delays (COND). Every arc that has them also has a plain delay, which
   Icarus uses; here the plain delay becomes the largest of the arc's delays, so no arc is faster
-  than the analysis says (it raises some xor, xnor and mux arcs, by at most 0.07, 0.11 and
-  0.17 ns at the fast, typical and slow corners of the signed-off run).
+  than the analysis says (it raises some xor, xnor and mux arcs, by less than 0.08, 0.11 and
+  0.18 ns at the fast, typical and slow corners of the signed-off run).
 - Icarus rejects a delay to one bit of a vector port, which only the SRAM has (its 16 read
-  delays): the SRAM gets one read delay, the largest of the 16 (they are within 0.07, 0.13 and
-  0.22 ns of each other at those corners).
+  delays): the SRAM gets one read delay, the largest of the 16 (they are within 0.08, 0.14 and
+  0.23 ns of each other at those corners).
 - The header's empty typical values are filled in, and the TIMINGCHECK blocks go: Icarus does
   not run timing checks (the sign-off timing analysis does).
 Wire delays (INTERCONNECT) are kept as they are.
@@ -108,7 +108,7 @@ for c in cells:
     c = re.sub(r"\(INSTANCE ([^)\s]+)\)", lambda m: f"(INSTANCE {sdf_name(m.group(1))})", c)
     out_cells.append(c)
 head = head.replace("(DIVIDER .)", "(DIVIDER /)")
-head = re.sub(r"\((VOLTAGE|TEMPERATURE) ([0-9.]+)::([0-9.]+)\)", r"(\1 \2:\2:\3)", head)
+head = re.sub(r"\((VOLTAGE|TEMPERATURE) (-?[0-9.]+)::(-?[0-9.]+)\)", r"(\1 \2:\2:\3)", head)
 out = "\n ".join([head] + out_cells)
 assert "\\" not in out and "(COND" not in out and "TIMINGCHECK" not in out
 
