@@ -180,3 +180,141 @@ let%expect_test "qi_tx.s: a Control Error packet at the real 2 kHz from a 50 MHz
     transitions 12500 and 25000 cycles apart (250 and 500 us)
     |}]
 ;;
+
+(* ---------------- AVR PDI ---------------- *)
+
+let pdi_tx b = b
+let pdi_rx n = 0x100 lor n
+let pdi_idle n = 0x200 lor n
+let pdi_break = 0x300
+let pdi_enable = 0x400
+
+(* a programming session, as the host sends it to pdi.s *)
+let pdi_session =
+  List.concat
+    [ [ pdi_enable ]
+    ; [ 0x80; pdi_rx 1 ] (* LDCS STATUS, answered after the guard time of 128 bits *)
+    ; [ 0xc2; 0x06 ] (* STCS CTRL: guard time 2 bits *)
+    ; [ 0xc1; 0x59 ] (* STCS RESET: hold the device in reset *)
+    ; [ 0x81; pdi_rx 1 ] (* LDCS RESET *)
+    ; 0xe0 :: Pdi_node.key (* KEY *)
+    ; [ 0x80; pdi_rx 1 ] (* LDCS STATUS: NVMEN *)
+    ; [ 0x0c; 0x90; 0x00; 0x00; 0x01; pdi_rx 1 ] (* LDS, 4-byte address, 1 byte: DEVID0 *)
+    ; [ 0x6b; 0x90; 0x00; 0x00; 0x01 ] (* ST ptr, 4 bytes *)
+    ; [ 0xa0; 0x02 ] (* REPEAT 2 *)
+    ; [ 0x24; pdi_rx 3 ] (* LD *(ptr++), 1 byte, 3 times: DEVID0..2 *)
+    ; [ 0x4c; 0x00; 0x20; 0x00; 0x01; 0xa5 ] (* STS, 4-byte address, 1 byte, to the SRAM *)
+    ; [ 0x6b; 0x01; 0x20; 0x00; 0x01 ] (* ST ptr *)
+    ; [ 0xa0; 0x03 ] (* REPEAT 3 *)
+    ; [ 0x64; 0x11; 0x22; 0x33; 0x44 ] (* ST *(ptr++), 1 byte, 4 times *)
+    ; [ 0x6b; 0x00; 0x20; 0x00; 0x01 ]
+    ; [ 0xa0; 0x04 ]
+    ; [ 0x24; pdi_rx 5 ] (* LD *(ptr++) 5 times: the 5 bytes written *)
+    ; [ 0x2b; pdi_rx 4 ] (* LD ptr, 4 bytes: the pointer itself *)
+    ; [ 0x0d; 0x00; 0x20; 0x00; 0x01; pdi_rx 2 ] (* LDS, 2 bytes *)
+    ; [ pdi_break; pdi_idle 1; pdi_break; pdi_idle 2 ] (* two BREAKs, as the manual suggests to resynchronise *)
+    ; [ 0x81; pdi_rx 1 ] (* LDCS RESET: still held *)
+    ; [ 0xc1; 0x00 ] (* STCS RESET: let it run *)
+    ]
+;;
+
+(* What sigrok should read: the instructions, the programmer's operands and the device's data,
+   each a number (multi-byte ones least significant byte first) *)
+let pdi_note ls (dev : Pdi_node.t) ~from:(i, p, d) =
+  let since l n = List.drop (List.rev l) n in
+  Lockstep.note ls "insns" (since dev.insns i);
+  Lockstep.note ls "prog" (since dev.prog p);
+  Lockstep.note ls "dev" (since dev.dev d)
+;;
+
+(* With [record], the pads go to <name>.vcd until the last reply before the BREAKs is in, and to
+   <name>_after.vcd from the moment the device has seen the second BREAK: sigrok's avr_pdi
+   decoder (0.7.2) stops at a BREAK (a TypeError at line 487 of its pd.py), so the BREAKs
+   themselves are checked only by the model here. *)
+let pdi_run ?record ?gap ~half session =
+  let ls = Lockstep.create (Post_util.load "pdi.s") in
+  Option.iter record ~f:(fun name -> Lockstep.record ls ~ns_per_cycle:20. name);
+  let before_breaks =
+    let rec go acc = function
+      | [] -> acc
+      | w :: _ when w = pdi_break -> acc
+      | w :: rest -> go (if w lsr 8 = 1 then acc + (w land 0xff) else acc) rest
+    in
+    go 0 session
+  in
+  let part = ref 0
+  and marks = ref (0, 0, 0) in
+  let dev = Pdi_node.create ?gap () in
+  let pending = Queue.of_list (half :: session) in
+  let expected = List.sum (module Int) session ~f:(fun w -> if w lsr 8 = 1 then w land 0xff else 0) in
+  let replies = ref [] in
+  let keeper = ref 0 in
+  let after = ref 0 in
+  let cycle = ref 0 in
+  (* until every word is taken and every reply is in, and 40 more bits *)
+  while !after < 80 * half do
+    let chip_drives = Lockstep.uio_oe ls land 1 = 1 in
+    let line =
+      if chip_drives then Lockstep.uio_out ls land 1 else Option.value dev.drive ~default:!keeper
+    in
+    keeper := line;
+    Pdi_node.step dev ~cycle:!cycle ~clk:(Lockstep.uo ls land 1) ~line ~chip_drives;
+    let send = Queue.peek pending in
+    let read, wrote = Lockstep.step ?send ~receive:true ls { Model.Pads.zero with uio_in = line } in
+    if wrote then ignore (Queue.dequeue_exn pending : int);
+    Option.iter read ~f:(fun w -> replies := w :: !replies);
+    Option.iter record ~f:(fun name ->
+      if !part = 0 && List.length !replies = before_breaks
+      then (
+        pdi_note ls dev ~from:(0, 0, 0);
+        Lockstep.record ls ~ns_per_cycle:20. (name ^ "_breaks");
+        part := 1);
+      if !part = 1 && dev.breaks = 2
+      then (
+        marks := (List.length dev.insns, List.length dev.prog, List.length dev.dev);
+        Lockstep.record ls ~ns_per_cycle:20. (name ^ "_after");
+        part := 2));
+    if Queue.is_empty pending && List.length !replies = expected then incr after;
+    incr cycle;
+    if !cycle > 2_000_000 then failwith "pdi: the session did not finish"
+  done;
+  if Option.is_some record then pdi_note ls dev ~from:!marks;
+  ls, dev, List.rev !replies
+;;
+
+let pdi_print (dev : Pdi_node.t) replies =
+  if not (List.is_empty dev.errors) then raise_s [%message (dev.errors : string list)];
+  let mn l = List.reduce_exn l ~f:Int.min
+  and mx l = List.reduce_exn l ~f:Int.max in
+  printf "the programmer read: %s\n" (String.concat ~sep:" " (List.map replies ~f:(sprintf "%02x")));
+  printf "the device decoded %d instructions; enabled %d time(s); %d BREAKs; device resets %d\n"
+    (List.length dev.insns) (List.length dev.enabled_at) dev.breaks dev.resets;
+  printf "guard times: %s bits; NVMEN %d; held in reset %b\n"
+    (String.concat ~sep:" " (List.rev_map dev.guards ~f:Int.to_string))
+    ((dev.status lsr 1) land 1) (dev.reset_reg = 0x59);
+  printf "PDI_CLK: high %d to %d cycles, low %d to %d; both sides driving PDI_DATA at once: %d cycles\n"
+    (mn dev.highs) (mx dev.highs) (mn dev.lows) (mx dev.lows) dev.both_drove
+;;
+
+let%expect_test "pdi.s: a programming session with an XMEGA PDI written from the XMEGA AU manual" =
+  let _, dev, replies = pdi_run ~record:"pdi" ~half:25 pdi_session in
+  pdi_print dev replies;
+  [%expect {|
+    the programmer read: 00 01 02 1e 1e 97 46 a5 11 22 33 44 05 20 00 01 a5 11 01
+    the device decoded 21 instructions; enabled 1 time(s); 2 BREAKs; device resets 0
+    guard times: 128 2 2 2 2 2 2 2 2 bits; NVMEN 1; held in reset false
+    PDI_CLK: high 25 to 25 cycles, low 25 to 25; both sides driving PDI_DATA at once: 0 cycles
+    |}]
+;;
+
+let%expect_test "pdi.s: the same session at the shortest half period, with IDLE bits between the device's response bytes" =
+  let _, dev, replies = pdi_run ~gap:5 ~half:22 pdi_session in
+  pdi_print dev replies;
+  [%expect {|
+    the programmer read: 00 01 02 1e 1e 97 46 a5 11 22 33 44 05 20 00 01 a5 11 01
+    the device decoded 21 instructions; enabled 1 time(s); 2 BREAKs; device resets 0
+    guard times: 128 2 2 2 2 2 2 2 2 bits; NVMEN 1; held in reset false
+    PDI_CLK: high 22 to 22 cycles, low 22 to 22; both sides driving PDI_DATA at once: 0 cycles
+    |}]
+;;
+

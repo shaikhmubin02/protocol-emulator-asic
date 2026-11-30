@@ -204,6 +204,34 @@ def qi_checksum(line):
     return [1] if line == "Checksum OK" else [0] if line == "Checksum error" else []
 
 
+PDI_PTR = ["*(ptr)", "*(ptr++)", "ptr", "ptr++ (rsv)"]
+PDI_CS = {"status": 0, "reset": 1, "ctrl": 2}
+
+
+def pdi_insn(line):
+    # the decoder's mnemonic, back to the instruction byte (XMEGA AU manual, Figure 32-14)
+    m = re.match(r"Insn: (LDS|STS) a(\d), [mi](\d)$", line)
+    if m:
+        return [(0x00 if m.group(1) == "LDS" else 0x40) | (int(m.group(2)) - 1) << 2 | (int(m.group(3)) - 1)]
+    m = re.match(r"Insn: (LD|ST) (.+) [mi](\d)$", line)
+    if m:
+        return [(0x20 if m.group(1) == "LD" else 0x60) | PDI_PTR.index(m.group(2)) << 2 | (int(m.group(3)) - 1)]
+    m = re.match(r"Insn: (LDCS|STCS) (\w+), [mi]1$", line)
+    if m:
+        reg = PDI_CS.get(m.group(2)) if m.group(2) in PDI_CS else int(m.group(2)[1:])
+        return [(0x80 if m.group(1) == "LDCS" else 0xC0) | reg]
+    m = re.match(r"Insn: REPEAT i(\d)$", line)
+    if m:
+        return [0xA0 | (int(m.group(1)) - 1)]
+    return [0xE0] if line == "Insn: KEY i8" else []
+
+
+def pdi_data(line):
+    # a data item, multi-byte ones already put together: "Data: 0x01000090"
+    m = re.match(r"Data: 0x([0-9a-f]+)$", line)
+    return [int(m.group(1), 16)] if m else []
+
+
 def wiegand_bits(line):
     # "26 bits 10011...": the bits of a message, first sent first
     m = re.match(r"\d+ bits ([01]+)$", line)
@@ -371,6 +399,12 @@ CASES = {
     # reads the checksum byte only of packets after which the line falls (see test_next.ml)
     "qi": (["qi:qi=uo0"], [("bytes", "qi=bytes-data", last_hex),
                            ("checksums", "qi=packets-checksum-ok", qi_checksum)]),
+    # in two recordings, before and after the BREAKs: the decoder stops at a BREAK (a TypeError
+    # at line 487 of its pd.py in 0.7.2)
+    **{name: (["avr_pdi:reset=uo0:data=uio0"],
+              [("insns", "avr_pdi=opcode", pdi_insn), ("prog", "avr_pdi=data-prog", pdi_data),
+               ("dev", "avr_pdi=data-dev", pdi_data)])
+       for name in ("pdi", "pdi_after")},
 }
 
 
