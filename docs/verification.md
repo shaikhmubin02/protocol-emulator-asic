@@ -135,10 +135,10 @@ file, for example a baud rate.
 ## 5. Decoders I did not write
 
 **Claim.** The stock sigrok decoders, written by other people, read the chip's pins the same way
-my tests do: 87 of 87 recorded fields agree. 26 are for the protocols the chip was designed for, 46
+my tests do: 90 of 90 recorded fields agree. 26 are for the protocols the chip was designed for, 49
 for those added after the freeze, including every handshake and data packet of the USB keyboard's
-enumeration (9 of the 46 are for Morse code, Qi and AVR PDI, from `next.md`), and 15 for the SD
-card, nRF24L01+ and SX1276 that the host runs through `spi_master.s`.
+enumeration (12 of the 49 are for Morse code, Qi, AVR PDI and ARM ITM, from `next.md`), and 15 for
+the SD card, nRF24L01+ and SX1276 that the host runs through `spi_master.s`.
 
 **Why to believe it.** The tests record the RTL's pads and write what they sent and saw.
 `scripts/sigrok_check.py` decodes the recording and compares the fields. A decoder and my model are
@@ -303,7 +303,7 @@ proof.
 | 2. Induction proofs, with broken copies | pin ownership, mailbox bounds, cycle counts for any program, same-cycle stop | exact finish of baud and capture waits | `bash scripts/prove.sh` |
 | 3. SAT proofs | the ALU and each fabric configuration against its rule | whether the rule is the right line coding | `cd hw && dune build @runtest` |
 | 4. Models of the other end | firmware errors at the pins, timing limits | my own misreading of a specification | `cd hw && dune build @runtest` |
-| 5. sigrok decoders | disagreement with an outside reading (87 of 87 agree) | edge placement; protocols with no decoder | `bash scripts/sigrok_check.sh` |
+| 5. sigrok decoders | disagreement with an outside reading (90 of 90 agree) | edge placement; protocols with no decoder | `bash scripts/sigrok_check.sh` |
 | 6. cocotb, RTL and netlist, with the sign-off delays | host port and pins, the netlist, delays on the paths the tests use | paths the tests do not use (static timing covers them) | `cd test && make`; `bash scripts/timing_sim/run.sh` |
 | 7. RTL vs netlist | a netlist that differs: 7,059 of 7,203 points proved, 80.1 million cycles equal | the 144 points at the mailbox FIFO heads and in the host's read data are tested, not proved | `bash scripts/equiv/run.sh` |
 | 8. Linux software | protocols as real software uses them | hardware, real pads and hosts | `sudo bash sim/demo_usb.sh` |

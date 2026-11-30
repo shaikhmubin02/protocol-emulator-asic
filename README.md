@@ -53,8 +53,8 @@ engines that a host written from the USB 2.0 specification enumerates and reads 
 (with a PS/2 keyboard on a third engine, the chip is a PS/2-to-USB keyboard adapter). With no new
 firmware, the host also runs an SD card, an nRF24L01+ radio and an SX1276 LoRa radio through the
 SPI controller. From `next.md` so far: a Morse code keyer with a sidetone, the packets a Qi
-wireless power receiver sends (on the S/PDIF fabric configuration, unchanged), and an AVR XMEGA
-PDI programmer. `docs/post-freeze/results.md` has each one next to the prediction I wrote before
+wireless power receiver sends (on the S/PDIF fabric configuration, unchanged), an AVR XMEGA
+PDI programmer, and ARM ITM trace over SWO with local timestamps from the chip's cycle counter. `docs/post-freeze/results.md` has each one next to the prediction I wrote before
 trying it, what went wrong on the way, and the decoder limits found.
 
 Engines can be debugged on the chip over the host port: breakpoints, single cycle steps, and
@@ -103,8 +103,8 @@ separately in OCaml, and most of the testing compares the two:
   `scripts/sigrok_check.sh` decodes them with the standard sigrok protocol decoders (UART, SPI,
   I2C, 1-Wire, WS2812, USB, and after the freeze CAN, MIDI, DMX512, LIN, JTAG, SWD, NEC, RC-5,
   S/PDIF, Wiegand, PS/2, Modbus, CEC, DALI, I2S, MDIO, the USB keyboard's whole enumeration,
-  the SD card, nRF24L01+ and SX1276 that the host runs through the SPI controller, Morse, Qi
-  and AVR PDI). All 87 decoded fields agree with what the tests sent and received.
+  the SD card, nRF24L01+ and SX1276 that the host runs through the SPI controller, Morse, Qi,
+  AVR PDI and ARM ITM trace). All 90 decoded fields agree with what the tests sent and received.
 - cocotb tests in `test/` that drive the chip only through its pins, as the board will. They
   also run on the signed-off netlist with the delays its sign-off timing analysis computed
   (`scripts/timing_sim/`): all pass at 50 MHz at the typical and fast corners.

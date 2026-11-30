@@ -337,7 +337,7 @@ let itm_session =
   ]
 ;;
 
-let%expect_test "itm.s: ITM packets on SWO with local timestamps, read by a trace receiver written from ARM's documents" =
+let%expect_test "itm.s: ITM packets on SWO with local timestamps, read by a trace receiver that follows ARM's documents" =
   let bit = 25 in
   let ls = Lockstep.create (Post_util.load "itm.s") in
   Lockstep.record ls ~ns_per_cycle:20. "itm";

@@ -8,13 +8,19 @@
 ; least significant byte first; a Synchronization packet is forty-seven 0 bits and a 1, sent as
 ; 00 00 00 00 00 80; a Local timestamp packet (LTS1) is the header 0xC0 (TC = 00: the timestamp is
 ; exact) and the time in 1 to 4 bytes of 7 bits, least significant first, bit 7 set on every
-; byte but the last. If that time does not fit in 28 bits the program sends an Overflow packet
-; (0x70) instead, as the ITM does when its timestamp counter overflows.
+; byte but the last.
 ;
 ; The timestamps come from the chip's cycle counter: each counts the cycles since the one before
-; (the first, since the program started), taken in the cycle after the packet's last byte has
-; gone from the holding register into the shifter, so it marks the moment that byte starts on
-; the line, whatever else is still waiting to be sent.
+; (the first, since the program started). The time is read a fixed number of cycles after the
+; shifter takes the packet's last byte, the moment its start bit begins, so the differences are
+; exact when the host hands over a packet's words without a pause (the shifter is still busy
+; with the bytes before the last); if the shifter is already idle when the last byte comes, the
+; time is read up to a few cycles later. The time is counted modulo 2^32 cycles (86 s), the
+; chip's counter. ARM's timestamp counter, when it overflows, counts on from zero and the ITM
+; sends an Overflow packet and a Local timestamp: here, when the time to send is 2^28 cycles
+; (5.4 s) or more, more than an LTS1 holds, the program sends an Overflow packet and then the
+; time modulo 2^28, as such a counter would show it, but only when the timestamp is due, not
+; at the moment of the wrap.
 ;
 ; Pin: p8 (uo[0]) is SWO.
 ; Host: the bit time in whole cycles (25 is 2 Mbaud at 50 MHz). Then per packet a word: bits 4:0
@@ -98,8 +104,11 @@ st1:  sub  r2, r6
       mov  r3, r2
       shri r3, 12
       j    z, st2
-      ldi  r3, 0x70        ; 28 bits or more: Overflow
-      jmp  send
+      ldi  r3, 0x70        ; 2^28 or more: Overflow, then the time modulo 2^28
+      call send
+      ldi  r3, 0xff
+      ldih r3, 0x0f
+      and  r2, r3
 st2:  ldi  r3, 0xc0
       call send
 st3:  ldi  r3, 0x7f        ; the next 7 bits
