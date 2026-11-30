@@ -232,6 +232,19 @@ def pdi_data(line):
     return [int(m.group(1), 16)] if m else []
 
 
+def itm(line, key):
+    # arm_itm joins printable 1-byte packets into text ('0: "hi chip"'), shows other values as
+    # '1: 0x1234', and adds the local timestamps up ('Timestamp: 7525 (exact)')
+    m = re.match(r'\d+: "(.*)"$', line)
+    if m:
+        return [ord(c) for c in m.group(1)] if key == "text" else []
+    m = re.match(r"(\d+): 0x([0-9a-f]+)$", line)
+    if m:
+        return [int(m.group(1)), int(m.group(2), 16)] if key == "values" else []
+    m = re.match(r"Timestamp: (\d+) ", line)
+    return [int(m.group(1))] if m and key == "timestamps" else []
+
+
 def wiegand_bits(line):
     # "26 bits 10011...": the bits of a message, first sent first
     m = re.match(r"\d+ bits ([01]+)$", line)
@@ -405,6 +418,9 @@ CASES = {
               [("insns", "avr_pdi=opcode", pdi_insn), ("prog", "avr_pdi=data-prog", pdi_data),
                ("dev", "avr_pdi=data-dev", pdi_data)])
        for name in ("pdi", "pdi_after")},
+    # SWO at 2 Mbaud: the UART decoder, and the ITM decoder on top of it
+    "itm": (["uart:rx=uo0:baudrate=2000000", "arm_itm"],
+            [(k, "arm_itm=software:timestamp", lambda l, k=k: itm(l, k)) for k in ("text", "values", "timestamps")]),
 }
 
 

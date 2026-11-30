@@ -318,3 +318,100 @@ let%expect_test "pdi.s: the same session at the shortest half period, with IDLE 
     |}]
 ;;
 
+
+(* ---------------- ARM ITM over SWO ---------------- *)
+
+let itm_word ?(stamp = false) ~port ~size () =
+  port lor ((match size with 1 -> 1 | 2 -> 2 | _ -> 3) lsl 5) lor if stamp then 0x80 else 0
+;;
+
+(* (cycles to wait before offering the words, words) *)
+let itm_session =
+  [ 0, [ 0x0100 ] (* Synchronization *)
+  ; 0, List.concat_map (String.to_list "hi chip") ~f:(fun c -> [ itm_word ~port:0 ~size:1 (); Char.to_int c ])
+  ; 0, [ itm_word ~stamp:true ~port:1 ~size:2 (); 0x1234 ]
+  ; 0, [ itm_word ~stamp:true ~port:2 ~size:4 (); 0xbeef; 0xdead ]
+  ; 300_000, [ itm_word ~stamp:true ~port:31 ~size:1 (); 0x05 ] (* after a pause: a 3-byte time *)
+  ; 0, [ itm_word ~stamp:true ~port:3 ~size:4 (); 0x0001; 0x0000 ]
+  ; 0, [ itm_word ~port:0 ~size:1 (); 0x00 ]
+  ]
+;;
+
+let%expect_test "itm.s: ITM packets on SWO with local timestamps, read by a trace receiver written from ARM's documents" =
+  let bit = 25 in
+  let ls = Lockstep.create (Post_util.load "itm.s") in
+  Lockstep.record ls ~ns_per_cycle:20. "itm";
+  let pending = Queue.of_list [ bit ] in
+  let groups = Queue.of_list itm_session in
+  let line = Queue.create () in
+  let cycle = ref 0
+  and hold_until = ref 0
+  and quiet = ref 0 in
+  while not (Queue.is_empty groups && Queue.is_empty pending && !quiet > 40 * bit) do
+    if Queue.is_empty pending && !cycle >= !hold_until
+    then
+      Option.iter (Queue.dequeue groups) ~f:(fun (wait, words) ->
+        hold_until := !cycle + wait;
+        List.iter words ~f:(Queue.enqueue pending));
+    let send = if !cycle >= !hold_until then Queue.peek pending else None in
+    let _, wrote = Lockstep.step ?send ls Model.Pads.zero in
+    if wrote then ignore (Queue.dequeue_exn pending : int);
+    let v = Lockstep.uo ls land 1 in
+    if Queue.length line > 0 && v = Queue.last_exn line then incr quiet else quiet := 0;
+    Queue.enqueue line v;
+    incr cycle
+  done;
+  let r = Itm_node.read ~bit (Queue.to_array line) in
+  if not (List.is_empty r.errors) then raise_s [%message (r.errors : string list)];
+  printf "%d frames, every edge on the %d-cycle bit grid\n" (List.length r.frames) bit;
+  let text = Buffer.create 16 in
+  List.iter r.packets ~f:(function
+    | Itm_node.Instrumentation { port = 0; size = 1; value; _ } when value >= 0x20 -> Buffer.add_char text (Char.of_int_exn value)
+    | p -> print_s [%sexp (p : Itm_node.packet)]);
+  printf "port 0 text: %S\n" (Buffer.contents text);
+  (* each timestamp against the line: the cycles between the starts of the last bytes of the
+     packets it follows *)
+  let rec check prev = function
+    | Itm_node.Instrumentation { last_byte_at; _ } :: Itm_node.Timestamp { value; _ } :: rest ->
+      (match prev with
+       | None -> printf "first timestamp: %d cycles since the program started\n" value
+       | Some p ->
+         printf "timestamp %d, line %d: %s\n" value (last_byte_at - p)
+           (if value = last_byte_at - p then "equal" else "DIFFERENT"));
+      check (Some last_byte_at) rest
+    | _ :: rest -> check prev rest
+    | [] -> ()
+  in
+  check None r.packets;
+  (* what sigrok's arm_itm decoder should show: the joined text, the other values, and the
+     timestamps added up *)
+  Lockstep.note ls "text" (List.map (String.to_list (Buffer.contents text)) ~f:Char.to_int);
+  Lockstep.note ls "values"
+    (List.concat_map r.packets ~f:(function
+       | Itm_node.Instrumentation { port; size; value; _ } when not (port = 0 && size = 1 && value >= 0x20) -> [ port; value ]
+       | _ -> []));
+  Lockstep.note ls "timestamps"
+    (List.folding_map r.packets ~init:0 ~f:(fun acc p ->
+       match p with
+       | Itm_node.Timestamp { value; _ } -> acc + value, Some (acc + value)
+       | _ -> acc, None)
+     |> List.filter_opt);
+  [%expect {|
+    50 frames, every edge on the 25-cycle bit grid
+    Sync
+    (Instrumentation (port 1) (size 2) (value 4660) (last_byte_at 5532))
+    (Timestamp (tc 0) (value 5525))
+    (Instrumentation (port 2) (size 4) (value 3735928559) (last_byte_at 7532))
+    (Timestamp (tc 0) (value 2000))
+    (Instrumentation (port 31) (size 1) (value 5) (last_byte_at 306332))
+    (Timestamp (tc 0) (value 298800))
+    (Instrumentation (port 3) (size 4) (value 1) (last_byte_at 308582))
+    (Timestamp (tc 0) (value 2250))
+    (Instrumentation (port 0) (size 1) (value 0) (last_byte_at 309832))
+    port 0 text: "hi chip"
+    first timestamp: 5525 cycles since the program started
+    timestamp 2000, line 2000: equal
+    timestamp 298800, line 298800: equal
+    timestamp 2250, line 2250: equal
+    |}]
+;;
