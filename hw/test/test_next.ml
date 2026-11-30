@@ -1,0 +1,182 @@
+(* The protocols of docs/post-freeze/next.md, whose predictions were written before any of this
+   firmware: firmware and configuration only, on the chip as it was taped out, each run on the
+   engine RTL in lockstep with the model against a model of the other end written from the
+   protocol's specification. *)
+open! Core
+open Pemu
+
+(* ---------------- Morse code ---------------- *)
+
+(* every character the keyer has a signal for, in upper and lower case; '#' has none *)
+let morse_text = "The quick brown fox jumps over the lazy dog 0123456789 .,:?'-/()\"=+@ Q#R"
+
+(* run morse.s with a tick (cycles) and ticks per dot until the text is sent and the key has been
+   up for [idle_dots] more *)
+let morse_run ?record ?(idle_dots = 12) ~tick ~ticks_per_dot text =
+  let ls = Lockstep.create (Post_util.load "morse.s") in
+  Option.iter record ~f:(fun name -> Lockstep.record ls ~ns_per_cycle:20. name);
+  let pending = Queue.of_list ([ tick; ticks_per_dot ] @ List.map (String.to_list text) ~f:Char.to_int) in
+  let dot = tick * ticks_per_dot in
+  let key = Queue.create ()
+  and tone = Queue.create () in
+  let idle = ref 0 in
+  while !idle < idle_dots * dot do
+    let send = Queue.peek pending in
+    let _, wrote = Lockstep.step ?send ls Model.Pads.zero in
+    if wrote then ignore (Queue.dequeue_exn pending : int);
+    let uo = Lockstep.uo ls in
+    Queue.enqueue key (uo land 1);
+    Queue.enqueue tone ((uo lsr 1) land 1);
+    if Queue.is_empty pending && uo land 1 = 0 then incr idle else idle := 0
+  done;
+  ls, Morse_node.read ~dot ~key:(Queue.to_array key) ~tone:(Queue.to_array tone)
+;;
+
+let%expect_test "morse.s: every character of the keyer, read by a receiver written from ITU-R M.1677-1" =
+  (* the shortest tick and about the shortest dot the program allows, so its longest paths
+     between two ticks and its longest look-up are tested *)
+  let tick = 32
+  and ticks_per_dot = 13 in
+  let ls, r = morse_run ~record:"morse" ~tick ~ticks_per_dot morse_text in
+  if not (List.is_empty r.errors) then raise_s [%message (r.errors : string list)];
+  let count l = List.map (List.sort_and_group l ~compare:Int.compare) ~f:(fun g -> sprintf "%d x %d" (List.length g) (List.hd_exn g)) in
+  let mn l = List.reduce_exn l ~f:Int.min
+  and mx l = List.reduce_exn l ~f:Int.max in
+  printf "read: %s\n" r.text;
+  printf "marks, in dots: %s\n" (String.concat ~sep:", " (count r.marks));
+  printf "spaces, in dots: %s\n" (String.concat ~sep:", " (count r.spaces));
+  printf "every mark and space a whole number of dots of %d cycles\n" (tick * ticks_per_dot);
+  printf "sidetone: half periods %d to %d cycles; high while the key is up: %d cycles; late at key down: %d\n"
+    (mn r.tone_half_periods) (mx r.tone_half_periods) r.tone_while_up r.tone_late;
+  (* what sigrok's decoder should read: the letters, without the spaces between words *)
+  Lockstep.note ls "letters"
+    (List.filter_map (String.to_list r.text) ~f:(fun c -> if Char.equal c ' ' then None else Some (Char.to_int c)));
+  [%expect {|
+    read: the quick brown fox jumps over the lazy dog 0123456789 .,:?'-/()"=+@ qr
+    marks, in dots: 120 x 1, 115 x 3
+    spaces, in dots: 175 x 1, 48 x 3, 11 x 7
+    every mark and space a whole number of dots of 416 cycles
+    sidetone: half periods 32 to 32 cycles; high while the key is up: 0 cycles; late at key down: 0
+    |}]
+;;
+
+let%expect_test "morse.s: an 800 Hz sidetone at 50 MHz, the longest tick in use" =
+  (* 31250 cycles a tick is 800 Hz; at 96 ticks a dot this is 20 words a minute (60 ms dots),
+     too long to simulate here, so a dot is one tick: the same program, a smaller count *)
+  let tick = 31_250 in
+  let _, r = morse_run ~idle_dots:4 ~tick ~ticks_per_dot:1 "et" in
+  if not (List.is_empty r.errors) then raise_s [%message (r.errors : string list)];
+  let periods = List.dedup_and_sort r.tone_half_periods ~compare:Int.compare in
+  printf "read: %s; marks %s, spaces %s dots\n" r.text
+    (String.concat ~sep:" " (List.map r.marks ~f:Int.to_string))
+    (String.concat ~sep:" " (List.map r.spaces ~f:Int.to_string));
+  printf "sidetone half periods: %s cycles (%.1f Hz); high while the key is up: %d cycles\n"
+    (String.concat ~sep:" " (List.map periods ~f:Int.to_string))
+    (50e6 /. (2. *. Float.of_int tick)) r.tone_while_up;
+  [%expect {|
+    read: et; marks 1 3, spaces 3 dots
+    sidetone half periods: 31250 cycles (800.0 Hz); high while the key is up: 0 cycles
+    |}]
+;;
+
+(* ---------------- Qi ---------------- *)
+
+(* run qi_tx.s: the half-bit tick, the preamble length, then the packets (header and message;
+   the program adds the checksum). Stops when the line has been still for [still] bits after the
+   last word was taken. *)
+let qi_run ?record ?(scale = 1) ~tick ~preamble ~still packets =
+  let ls = Lockstep.create ~fabric:(Pemu_post.Fabric_post.bmc_tx ~n_le:Model.n_le) (Post_util.load "qi_tx.s") in
+  Option.iter record ~f:(fun name -> Lockstep.record ls ~ns_per_cycle:(20. *. Float.of_int scale) name);
+  let pending = Queue.of_list ([ tick; preamble ] @ List.concat_map packets ~f:(fun (h, m) -> h :: m)) in
+  let line = Queue.create () in
+  let quiet = ref 0
+  and moved = ref false in
+  while not (Queue.is_empty pending && !moved && !quiet >= still * 2 * tick) do
+    let send = Queue.peek pending in
+    let _, wrote = Lockstep.step ?send ls Model.Pads.zero in
+    if wrote then ignore (Queue.dequeue_exn pending : int);
+    let v = Lockstep.uo ls land 1 in
+    if Queue.length line > 0 && v <> Queue.last_exn line then (moved := true; quiet := 0) else incr quiet;
+    Queue.enqueue line v
+  done;
+  ls, Qi_node.read ~bit:(2 * tick) (Queue.to_array line)
+;;
+
+(* one packet of each message size range in Table 25, as a receiver could send them *)
+let qi_packets =
+  [ 0x01, [ 0x80 ] (* Signal Strength *)
+  ; 0x71, [ 0x11; 0x12; 0x34; 0x81; 0x23; 0x45; 0x67 ] (* Identification: version 1.1, Ext set *)
+  ; 0x81, [ 0x01; 0x23; 0x45; 0x67; 0x89; 0xab; 0xcd; 0xef ] (* Extended Identification *)
+  ; 0x51, [ 0x0a; 0x00; 0x00; 0x42; 0x00 ] (* Configuration: 5 W, window 32 ms, offset 8 ms *)
+  ; 0x03, [ 0xfb ] (* Control Error: -5 *)
+  ; 0x04, [ 0x40 ] (* Received Power *)
+  ; 0x05, [ 0x64 ] (* Charge Status: 100% *)
+  ; 0xa4, List.init 12 ~f:(fun k -> 0x10 + k) (* Proprietary, 12 bytes *)
+  ; 0xe2, List.init 20 ~f:(fun k -> 0xff - (7 * k)) (* Proprietary, 20 bytes *)
+  ; 0x02, [ 0x01 ] (* End Power Transfer: Charge Complete *)
+  ]
+;;
+
+let qi_print ~ms_per_cycle (r : Qi_node.t) =
+  if not (List.is_empty r.errors) then raise_s [%message (r.errors : string list)];
+  List.iter r.packets ~f:(fun p ->
+    printf "%02x: %d message bytes, checksum %02x, preamble %d bits\n" p.header (List.length p.message) p.checksum p.preamble_bits);
+  let ms c = Float.of_int c *. ms_per_cycle in
+  printf "transitions %s cycles apart (%s us)\n"
+    (String.concat ~sep:" and " (List.map r.intervals ~f:Int.to_string))
+    (String.concat ~sep:" and " (List.map r.intervals ~f:(fun c -> sprintf "%.0f" (ms c *. 1000.))));
+  match r.packets with
+  | _ :: _ :: _ ->
+    let pairs = List.zip_exn (List.drop_last_exn r.packets) (List.tl_exn r.packets) in
+    let silent = List.map pairs ~f:(fun (a, b) -> ms (b.preamble_start - a.end_))
+    and start = List.map pairs ~f:(fun (a, b) -> ms (b.start - a.end_)) in
+    let mn l = List.reduce_exn l ~f:Float.min
+    and mx l = List.reduce_exn l ~f:Float.max in
+    printf "silent %.3f to %.3f ms (t_silent: 6 at least); next packet %.3f to %.3f ms after one ends (t_start: 11.5 to 19)\n"
+      (mn silent) (mx silent) (mn start) (mx start)
+  | _ -> ()
+;;
+
+let%expect_test "qi_tx.s: Qi packets of every size range, read by a power transmitter written from the Qi v1.2.3 specification" =
+  (* 50 times faster than real time: a half bit is 250 cycles, and the recording is written at
+     1 us a cycle, so it has the real timing *)
+  let ls, r = qi_run ~record:"qi" ~scale:50 ~tick:250 ~preamble:11 ~still:20 qi_packets in
+  qi_print ~ms_per_cycle:0.001 r;
+  let sent = List.map qi_packets ~f:(fun (h, m) -> h, m) in
+  let got = List.map r.packets ~f:(fun p -> p.header, p.message) in
+  printf "the transmitter read what the host sent: %b\n" ([%equal: (int * int list) list] sent got);
+  (* What sigrok's Qi decoder can read. It takes a ONE bit at the edge that starts the next bit,
+     so it sees a packet's last stop bit only if an edge follows it: the line going back to 0,
+     the modulator off. The line is 0 before each packet, the preamble has an even number of
+     transitions and every byte an odd number, so the line is high after a packet with an odd
+     number of bytes and low after one with an even number: for those the decoder never sees
+     the checksum byte. The transmitter here reads all of them (above). *)
+  let odd p = (List.length p.Qi_node.message + 2) % 2 = 1 in
+  Lockstep.note ls "bytes"
+    (List.concat_map r.packets ~f:(fun p -> (p.header :: p.message) @ if odd p then [ p.checksum ] else []));
+  Lockstep.note ls "checksums" (List.filter_map r.packets ~f:(fun p -> if odd p then Some 1 else None));
+  [%expect {|
+    01: 1 message bytes, checksum 81, preamble 11 bits
+    71: 7 message bytes, checksum c6, preamble 11 bits
+    81: 8 message bytes, checksum 81, preamble 11 bits
+    51: 5 message bytes, checksum 19, preamble 11 bits
+    03: 1 message bytes, checksum f8, preamble 11 bits
+    04: 1 message bytes, checksum 44, preamble 11 bits
+    05: 1 message bytes, checksum 61, preamble 11 bits
+    a4: 12 message bytes, checksum a4, preamble 11 bits
+    e2: 20 message bytes, checksum 2e, preamble 11 bits
+    02: 1 message bytes, checksum 03, preamble 11 bits
+    transitions 250 and 500 cycles apart (250 and 500 us)
+    silent 7.515 to 7.521 ms (t_silent: 6 at least); next packet 13.015 to 13.021 ms after one ends (t_start: 11.5 to 19)
+    the transmitter read what the host sent: true
+    |}]
+;;
+
+let%expect_test "qi_tx.s: a Control Error packet at the real 2 kHz from a 50 MHz clock, with the longest preamble" =
+  let _, r = qi_run ~tick:12_500 ~preamble:25 ~still:2 [ 0x03, [ 0x07 ] ] in
+  qi_print ~ms_per_cycle:0.00002 r;
+  [%expect {|
+    03: 1 message bytes, checksum 04, preamble 25 bits
+    transitions 12500 and 25000 cycles apart (250 and 500 us)
+    |}]
+;;

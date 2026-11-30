@@ -193,6 +193,17 @@ def first_audio(n):
     return parse
 
 
+def morse_letter(line):
+    # a letter as the decoder prints it; it prints the apostrophe and the inverted commas
+    # typographically
+    return [ord(c) for c in {"\u2019": "'", "\u201c \u201d": '"'}.get(line, line)]
+
+
+def qi_checksum(line):
+    # one per packet: "Checksum OK" or "Checksum error"
+    return [1] if line == "Checksum OK" else [0] if line == "Checksum error" else []
+
+
 def wiegand_bits(line):
     # "26 bits 10011...": the bits of a message, first sent first
     m = re.match(r"\d+ bits ([01]+)$", line)
@@ -353,6 +364,13 @@ CASES = {
                [("mosi", "spi=mosi-data", last_hex), ("miso", "spi=miso-data", last_hex)]),
     "dali": (["dali:dali=ui3"],
              [(k, "dali=address:command:reply", lambda l, k=k: dali(l, k)) for k in ("data", "reply")]),
+    # the protocols of docs/post-freeze/next.md
+    # a dot of 416 cycles at 50 MHz is 8.32 us
+    "morse": (["morse:data=uo0:timeunit=0.00000832"], [("letters", "morse=letter", morse_letter)]),
+    # recorded at the real 2 kHz (the test runs 50 times faster), which the decoder assumes. It
+    # reads the checksum byte only of packets after which the line falls (see test_next.ml)
+    "qi": (["qi:qi=uo0"], [("bytes", "qi=bytes-data", last_hex),
+                           ("checksums", "qi=packets-checksum-ok", qi_checksum)]),
 }
 
 
