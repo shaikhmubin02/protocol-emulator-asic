@@ -1,6 +1,8 @@
 (* Modbus RTU over RS-485, written from "Modbus over serial line" (V1.02) and the Modbus
-   application protocol (V1.1b3): characters are 8E1, a frame ends after 3.5 characters of
-   silence, the CRC-16 (0xA001 reflected, start 0xFFFF) goes low byte first. *)
+   application protocol (V1.1b3): characters are 8E1, frames are apart by a silence of t3.5 or
+   more and the characters of a frame by t1.5 or less (3.5 and 1.5 character times, or above
+   19200 bit/s the recommended 1.750 ms and 750 us, 2.5.1.1), the CRC-16 (0xA001 reflected,
+   start 0xFFFF) goes low byte first. *)
 open! Core
 
 let crc16 bytes =

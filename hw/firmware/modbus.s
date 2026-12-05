@@ -3,22 +3,30 @@
 ; freeze: firmware only.
 ;
 ; Characters are 8E1 (start, 8 bits LSB first, even parity, stop). A frame ends when the line has
-; been silent for 3.5 character times; it is the address, the function code and data, then the
-; CRC-16 (polynomial 0xA001 reflected, start 0xFFFF, low byte first). The CRC over the whole
-; frame, its own two bytes included, is 0 when the frame is right.
+; been silent for t3.5: 3.5 character times up to 19200 bit/s, and above that the fixed 1.750 ms
+; that "Modbus over serial line" V1.02 (2.5.1.1) recommends; it is the address, the function code
+; and data, then the CRC-16 (polynomial 0xA001 reflected, start 0xFFFF, low byte first). The CRC
+; over the whole frame, its own two bytes included, is 0 when the frame is right. The program
+; counts silence in units the host gives, 7 to a t3.5: half a character time, or 250 us above
+; 19200 bit/s (t1.5 is then 3 units either way, 1.5 characters or 750 us). It counts from the
+; middle of the last stop bit, where the bit engine hands over a character, so a frame ends half
+; a bit before the line has been silent for a whole t3.5. It does not drop a frame with a silence
+; longer than t1.5 inside it, as the specification says a receiver should; it takes such a frame
+; as one. A reply starts t3.5 or more after the end of the request.
 ;
 ; Pins: p8 (uo[0]) TX to the RS-485 driver, p9 (uo[1]) driver enable (1 only while sending; the
 ; transceiver's receiver is off then, so the program does not hear itself), p19 (ui[3]) RX.
-; Host: first the bit time (whole cycles, then the 1/256 fraction; 4800 bit/s or faster) and the
-; server address. For a frame to this address or a broadcast (address 0) the program sends the
-; bytes after the address as they come, 0x100 | byte, CRC bytes left out, then 0x8000 | how
-; many (| 0x4000 for a broadcast) if the CRC and every character were right, or 0x2000 | how
-; many if not (the host drops the bytes). After 0x8000 without 0x4000 the host answers: the
-; number of reply bytes from the function code on, then those bytes (0: no reply). The program
-; sends the address, them, and the CRC.
+; Host: first the bit time (whole cycles, then the 1/256 fraction), the server address and the
+; silence unit in cycles (65535 at most: 4800 bit/s or faster at 50 MHz). For a frame to this
+; address or a broadcast (address 0) the program sends the bytes after the address as they come,
+; 0x100 | byte, CRC bytes left out, then 0x8000 | how many (| 0x4000 for a broadcast) if the CRC
+; and every character were right, or 0x2000 | how many if not (the host drops the bytes). After
+; 0x8000 without 0x4000 the host answers: the number of reply bytes from the function code on,
+; then those bytes (0: no reply). The program sends the address, them, and the CRC.
 ;
 ; Registers: r7 the address, r5 the CRC, r3 bytes after the address | flags, r1/r2 the last two
-; bytes (not passed on yet: they may be the CRC), r0/r4/r6 scratch.
+; bytes (not passed on yet: they may be the CRC), r0/r4/r6 scratch. GROUP1 and GROUP2 (8 bits
+; each, unused here: the program has no OUTG or INP) keep the silence unit.
 
       pin  p9, clr         ; driver off
       pin  p8, set
@@ -27,6 +35,10 @@
       pull r0
       csrw baudf, r0
       pull r7
+      pull r0              ; the silence unit
+      csrw group1, r0
+      shri r0, 8
+      csrw group2, r0
       ldi  r0, 0x6a
       ldih r0, 0x12        ; rxcfg: 11 bits, LSB first, pin 19, start on a falling edge
       csrw rxcfg, r0
@@ -49,14 +61,8 @@ bcast: ldih r3, 0x40
 mine: ldi  r5, 0xff
       ldih r5, 0xff
       call crc
-      csrr r6, baud        ; half a character: 5.5 bit times
-      mov  r0, r6
-      shli r0, 2
-      add  r0, r6
-      shri r6, 1
-      add  r6, r0
-      csrw tmo, r6
-next: ldi  r4, 7           ; 3.5 characters of silence ends the frame
+      call unit
+next: ldi  r4, 7           ; t3.5 of silence ends the frame
 nw:   rx   r0
       j    nt, got
       djnz r4, nw
@@ -102,7 +108,7 @@ e1:   tstb r3, 13
       tst  r3, r3
       j    z, frame
       ldi  r4, 8           ; the silence is measured from the last character's middle of its
-dl:   wait event tick      ; stop bit: 8 bits more keep the reply clear of 3.5 characters
+dl:   wait event tick      ; stop bit: 8 bits more keep the reply clear of t3.5
       djnz r4, dl
       pin  p9, set         ; driver on
       ldi  r5, 0xff
@@ -128,19 +134,21 @@ wd:   csrr r0, bstat       ; the last stop bit
 drop: push r3
       jmp  frame
 
-; skip: a frame for another server: let it pass, then 3.5 characters of silence
-skip: csrr r6, baud
-      mov  r0, r6
-      shli r0, 2
-      add  r0, r6
-      shri r6, 1
-      add  r6, r0
-      csrw tmo, r6
+; skip: a frame for another server: let it pass, then t3.5 of silence
+skip: call unit
 sk:   ldi  r4, 7
 sk1:  rx   r0
       j    nt, sk
       djnz r4, sk1
       jmp  frame
+
+; unit: TMO = the silence unit, from GROUP2:GROUP1. Uses r0, r6.
+unit: csrr r6, group2
+      shli r6, 8
+      csrr r0, group1
+      or   r6, r0
+      csrw tmo, r6
+      ret
 
 ; chr: r0 = the received character's byte; Z = 1 if start, stop and even parity were right.
 ; Uses r4, r6.

@@ -263,7 +263,9 @@ struct Modbus {
     chip.own(8, 0);  // uo[0] TX
     chip.own(9, 0);  // uo[1] driver enable
     chip.run(1);
-    for (uint16_t w : {434, 7, 1})  // 115200 bit/s at 50 MHz, server address 1
+    // 115200 bit/s at 50 MHz, server address 1, a silence unit of 250 us (7 to the 1.750 ms the
+    // Modbus serial line specification recommends between frames above 19200 bit/s)
+    for (uint16_t w : {434, 7, 1, 12500})
       while (!chip.send(0, w)) chip.ticks(100);
   }
 
