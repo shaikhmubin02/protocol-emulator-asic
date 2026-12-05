@@ -46,7 +46,7 @@ Address bits [15:14] pick the engine and [13:12] the region:
 | 2 | 0x00 | status: [7:0] pc, [8] halted, [9] running, [11:10] inbox, [13:12] outbox, [14] bit engine on |
 | 2 | 0x10-0x17 | registers r0-r7 |
 | 2 | 0x80-0xff | mailbox: write to the inbox, read from the outbox |
-| 3 | 0x00-0x0e | pin owner: [1:0] engine, [2] enable |
+| 3 | 0x00-0x0e | pin owner, one word per pin 0-14: [1:0] the engine that drives it, [2] enable |
 | 3 | 0x10 | run, one bit per engine |
 | 3 | 0x11 | event flags |
 | 3 | 0x12, 0x13 | cycle counter low and high |

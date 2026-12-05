@@ -114,7 +114,9 @@ Pin groups: each engine has 4 groups, each a run of 1 to 8 pins set by a CSR (ba
 ALU instructions set Z from the result. ADD, ADDI, SUB, SUBI, CMP and CMPI set C to the carry
 (C = 1 on a borrow for subtracts); shifts and rotates set C to the last bit shifted out; TST and
 TSTB set only Z; MOV, LDI and LDIH set Z (LDIH from the whole register). Every wait sets T: 0 when its condition held, 1 when it
-timed out.
+timed out. Nothing else changes a flag: AND, OR, XOR and MOV leave C as it was, `PIN p, sample`
+sets only C, `DJNZ` and the other instructions change none, and only the waits (`WAIT`, `PUSH`,
+`PULL`, `TX`, `RX`) change T.
 
 | cc | Condition | cc | Condition |
 |---|---|---|---|
@@ -134,9 +136,19 @@ timed out.
 | 0 | op 0 `CLR` (drive 0), 1 `SET` (drive 1), 2 `TGL` (drive the inverse of the output), 3 `HIZ` (let go) |
 | 1 | drive C |
 | 2 | drive not C |
-| 3 | `SAMPLE`: C = the pin |
+| 3 | `SAMPLE`: C = the pin, read as section 3 says (a pad pin through the synchroniser, so as it was 2 cycles earlier) |
 
 Driving a uio pin also turns its output on.
+
+### 4.4 ALU details
+
+- `SUB`, `SUBI`, `CMP`, `CMPI`: C = 1 when the value taken away is larger than rd (a borrow).
+  `CMP` and `CMPI` change no register; Z = 1 when the two are equal. `TST rd, rs` sets Z = 1 when
+  rd AND rs is 0.
+- `SHLI` and `SHRI rd, n`: shift by n (0 to 63), filling with 0; a shift by 16 or more leaves 0.
+  C = the last bit shifted out (0 when n is more than 16, unchanged when n = 0).
+- `RLC` and `RRC rd, n`: rotate left or right through C, n times (C and rd form a 17-bit ring).
+- `TSTB rd, b`: Z = 1 when bit b of rd is 0 (b is taken mod 16).
 
 ## 5. Waits and timeouts
 
@@ -218,10 +230,42 @@ bit. TX ticks are not affected, so full duplex works.
 its own flop, or the flop of the element
 1 or 2 below it or 1 above it. Each element steps on TX ticks or on RX ticks (its own choice),
 can show its flop or its LUT output, and has a start value loaded by `BEN 1`. The roles (line,
-hold, rx bit, drop, flag, aux) each pick an element. The configuration format is in
-`hw/src/fabric_logic.ml`; examples (USB stuffing and NRZI, 10BASE-T Manchester both ways, a
-CRC) are in `hw/src/bitstream.ml`, and each is proven against what it is meant to compute with a
-SAT solver.
+hold, rx bit, drop, flag, aux) each pick an element. The logic is `hw/src/fabric_logic.ml`;
+examples (USB stuffing and NRZI, 10BASE-T Manchester both ways, a CRC) are in
+`hw/src/bitstream.ml`, and each is proven against what it is meant to compute with a SAT solver.
+
+Each element has a 31-bit configuration word, written by the host (info.md, region 1):
+
+| Bits | Meaning |
+|---|---|
+| [15:0] | the LUT: the element's LUT output is bit i of this field, i = 8 x in3 + 4 x in2 + 2 x in1 + in0 |
+| [18:16], [21:19], [24:22], [27:25] | the sources of in0, in1, in2 and in3 (next table) |
+| [28] | 1: the element's output is its flop; 0: its LUT output |
+| [29] | the flop's start value, loaded by `BEN 1` |
+| [30] | 1: the flop steps on RX ticks; 0: on TX ticks |
+
+| Source | LUT input |
+|---|---|
+| 0 | ext0: the TX bit being sent at this tick (0 if none) |
+| 1 | ext1: the RX pin, read at this tick |
+| 2 | ext2: FABCTL[0] |
+| 3 | element 0's output (0 in element 0 itself) |
+| 4 | the element's own flop |
+| 5, 6 | the flop of element i-1 or i-2 (0 if there is none) |
+| 7 | the flop of element i+1 (0 for element 7) |
+
+While TXCFG[10] or RXCFG[10] is set, the fabric is worked out once on every TX or RX tick: each
+element whose clock (bit 30) matches the tick loads its LUT output into its flop, and the roles
+take the element outputs of that same tick:
+
+- line (FABCTL[3:1]): the level on the TX pin at a TX tick while a word is being sent; between
+  words the pin shows TXCFG[11];
+- hold (FABCTL[7:5], on with FABCTL[9]): at 1, the TX bit is not used up and is sent again at the
+  next tick;
+- rx bit (FABCTL[12:10]): the received bit at an RX tick;
+- drop (FABCTL2[2:0], on with FABCTL2[4]): at 1, that received bit is thrown away;
+- flag (FABCTL2[7:5]): condition 14 (`fab_flag`) shows its output at the last tick;
+- aux (FABCTL2[11:9]): the CRC input when CRCCTL[2:1] is 2 or 3, one bit on every TX tick.
 
 ### 7.4 CRC unit
 
@@ -232,7 +276,37 @@ gap (10BASE-T does this).
 
 ## 8. Assembler
 
-`hw/src/asm.ml`, one instruction per line, `;` comments, `label:` labels and `.equ NAME value`.
-Registers are `r0` to `r7`, pins `p0` to `p31`, CSRs by name (`txcfg`) or number. A program can
-be assembled with `hw/_build/default/bin/asm.exe file.s`, which prints one hex word per line.
+`hw/src/asm.ml`. `hw/_build/default/bin/asm.exe file.s` prints one hex word per line, or the line
+number and the reason it can't assemble the program.
+
+- One instruction per line; case doesn't matter. `;` or `#` starts a comment.
+- `name:` defines a label, on a line of its own or before an instruction. `.equ NAME value`
+  defines a constant and takes no program word.
+- Numbers: decimal, `0x1f` or `0b101`, with `_` allowed between digits. A value that doesn't fit
+  its field is an error, not cut down: `ldi r0, 300` and `ldi r0, -1` don't assemble.
+- Registers `r0` to `r7`; pins `p0` to `p31` or a plain number; CSRs by number or by their names
+  in section 6 in lower case (`txcfg`, `group0`). Jump targets are labels or addresses.
+- Operands are separated by commas or spaces.
+
+| Form | Example |
+|---|---|
+| `nop`, `halt`, `ret`, `crci` | `halt` |
+| `push r`, `pull r`, `tx r`, `rx r` | `tx r0` |
+| `sig f`, `clrf f`, `ben 1`, `ben 0` | `sig 3` |
+| `ldi r, imm8`, `ldih r, imm8` | `ldih r1, 0x12` |
+| `mov`, `add`, `sub`, `and`, `or`, `xor`, `cmp`, `tst` with `rd, rs` | `add r2, r3` |
+| `addi`, `subi`, `cmpi`, `shli`, `shri`, `rlc`, `rrc`, `tstb` with `rd, imm6` | `tstb r0, 15` |
+| `j cond, target`, `jmp target` | `j nz, loop` |
+| `djnz r, target`, `call target` | `djnz r4, again` |
+| `pin p, action` or `pin p, action, d` | `pin p8, set, 3` |
+| `outg g, rs` or `outg g, rs, d`; `inp rd, g` | `outg 1, r2` |
+| `wait pin p, v`, `wait flag f, v`, `wait time r`, `wait event e` | `wait pin p19, 0` |
+| `dly n` | `dly 200` |
+| `csrr rd, c`, `csrw c, rs`, `csrwi c, imm6` | `csrwi tmo, 0` |
+
+- Conditions (4.2, cc 0 to 14 in order): `always`, `z`, `nz`, `c`, `nc`, `t`, `nt`, `jpin_hi`,
+  `jpin_lo`, `rx_ready`, `tx_empty`, `mbx_data`, `jflag_set`, `jflag_clr`, `fab_flag`.
+- Pin actions (4.3): `clr`, `set`, `tgl`, `hiz`, `c` (drive C), `nc` (drive not C), `sample`.
+- Events (section 5, 0 to 4 in order): `tx_empty`, `rx_ready`, `tick`, `capture`, `mailbox`.
+
 The firmware in `hw/firmware` is the best set of examples.
