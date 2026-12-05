@@ -68,7 +68,7 @@ eval "$(opam env --switch="$SWITCH")"
 opam install -y -j 2 "dune.3.22.2+ox" rope re utop ocamlformat merlin ocaml-lsp-server \
   core.$JS core_unix.$JS ppx_jane.$JS \
   hardcaml.$JS hardcaml_waveterm.$JS hardcaml_test_harness.$JS ppx_hardcaml.$JS \
-  hardcaml_verify.$JS
+  hardcaml_verify.$JS js_of_ocaml js_of_ocaml-ppx
 
 echo
 echo "Done. In new shells: source scripts/env.sh"

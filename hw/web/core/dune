@@ -1,0 +1,13 @@
+; The assembler, the reference model and the fabric configurations, copied from hw/src and
+; hw/post so that the same sources build for JavaScript (hw/web) and natively (hw/web/check).
+
+(copy_files# ../../src/{isa,asm,fabric_logic,model,bitstream}.ml)
+
+(copy_files# ../../post/fabric_post.ml)
+
+(library
+ (name pemu_core)
+ (wrapped false)
+ (libraries core hardcaml)
+ (preprocess
+  (pps ppx_jane)))

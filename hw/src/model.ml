@@ -351,12 +351,15 @@ let alui t (fn : Isa.alui) a n =
       | _ -> Cmp
     in
     alu t fn a n
+  (* A shift by 16 or more leaves 0. Said outright, not left to [lsl] and [lsr]: natively they give
+     0 for counts up to 63, but in JavaScript, where the playground runs this model, the count
+     wraps at 32, so a shift by 39 would come out as a shift by 7. *)
   | Shli ->
     if n > 0 then t.c <- n <= 16 && (a lsr (16 - n)) land 1 = 1;
-    Some ((a lsl n) land mask16)
+    Some (if n >= 16 then 0 else (a lsl n) land mask16)
   | Shri ->
     if n > 0 then t.c <- n <= 16 && (a lsr (n - 1)) land 1 = 1;
-    Some (a lsr n)
+    Some (if n >= 16 then 0 else a lsr n)
   | Rlc -> Some (Fn.apply_n_times ~n (rotate_left t) a)
   | Rrc -> Some (Fn.apply_n_times ~n (rotate_right t) a)
   | Tstb ->

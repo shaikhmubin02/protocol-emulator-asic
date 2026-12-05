@@ -1,0 +1,11 @@
+; Writes the cases of the browser check: every firmware and random programs (with random fabric
+; configurations, 32-bit CRC settings and inputs), each with the MD5 of what the native build of
+; hw/web/core gives. scripts/web_check.sh runs them again in the JavaScript build and compares.
+
+(copy_files# ../../test/random_program.ml)
+
+(executable
+ (name web_check)
+ (libraries core core_unix.sys_unix pemu_core)
+ (preprocess
+  (pps ppx_jane)))

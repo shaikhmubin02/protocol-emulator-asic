@@ -1,0 +1,14 @@
+; The browser playground's engine, compiled to JavaScript with js_of_ocaml: the assembler, the
+; reference model and the fabric configurations (hw/web/core, copies of hw/src and hw/post), so
+; the browser runs the same model that the tests compare with the RTL every cycle. The RTL itself
+; is not in it. hw/web/check shows that the JavaScript build gives the same pins as the native one.
+
+; Optional: without js_of_ocaml installed, `dune build` leaves it out.
+
+(executable
+ (name pemu_web)
+ (optional)
+ (modes js)
+ (libraries core pemu_core js_of_ocaml)
+ (preprocess
+  (pps ppx_jane js_of_ocaml-ppx)))
