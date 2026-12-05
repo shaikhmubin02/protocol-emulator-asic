@@ -559,3 +559,128 @@ let%expect_test "iec.s: the same at the real rate (20 us = 1000 cycles), with th
     as listener: bytes accepted within 0.1 us; EOI answered after 260.6 us, held 80.1 us
     |}]
 ;;
+
+(* ---------------- SDI-12 ---------------- *)
+
+let sdi12_break = 0x100
+let sdi12_wait = 0x400
+
+let sdi12_command s =
+  let n = String.length s in
+  List.mapi (String.to_list s) ~f:(fun i c -> (if i = n - 1 then 0x300 else 0x200) lor Char.to_int c)
+;;
+
+(* run sdi12.s, [speedup] times faster than 1200 baud at 50 MHz, against [sensors] on the line:
+   the line is the recorder's TX while its driver is on, else what a sensor drives, else marking
+   (0); the line receiver is off while the recorder drives *)
+let sdi12_run ?record ~speedup ~sensors ~replies words =
+  let bit = 50_000_000. /. 1200. /. Float.of_int speedup in
+  let whole = Float.to_int bit in
+  let frac = Float.iround_nearest_exn ((bit -. Float.of_int whole) *. 256.) in
+  let ls = Lockstep.create (Post_util.load "sdi12.s") in
+  Option.iter record ~f:(fun name -> Lockstep.record ls ~ns_per_cycle:(20. *. Float.of_int speedup) name);
+  let pending = Queue.of_list (whole :: frac :: words) in
+  let got = ref []
+  and cycle = ref 0
+  and after = ref 0 in
+  while !after < Float.to_int (20. *. bit) do
+    let uo = Lockstep.uo ls in
+    let de = (uo lsr 1) land 1 = 1 in
+    let sensor = List.find_map sensors ~f:(fun (s : Sdi12_node.t) -> s.out) in
+    let line = if de then uo land 1 else Option.value sensor ~default:0 in
+    List.iter sensors ~f:(fun s -> Sdi12_node.step s ~cycle:!cycle ~line ~recorder_drives:de);
+    let rx = if de then 0 else line in
+    let send = Queue.peek pending in
+    let read, wrote = Lockstep.step ?send ~receive:true ls { Model.Pads.zero with ui_in = rx lsl 3 } in
+    if wrote then ignore (Queue.dequeue_exn pending : int);
+    Option.iter read ~f:(fun w -> got := w :: !got);
+    if Queue.is_empty pending && List.length !got >= replies then incr after;
+    incr cycle;
+    if !cycle > 50_000_000 then failwith "sdi12: the session did not finish"
+  done;
+  ls, List.rev !got
+;;
+
+(* the replies as text: characters, and <8001> for the error words *)
+let sdi12_text replies =
+  String.concat
+    (List.map replies ~f:(fun w ->
+       if w land 0x8000 <> 0
+       then sprintf "<%04x>" w
+       else if w land 0x100 <> 0
+       then sprintf "<bad %02x>" (w land 0x7f)
+       else if w = 13
+       then "<CR>"
+       else if w = 10
+       then "<LF>\n"
+       else String.of_char (Char.of_int_exn w)))
+;;
+
+let sdi12_print (s : Sdi12_node.t) replies =
+  if not (List.is_empty s.errors) then raise_s [%message (s.errors : string list)];
+  printf "the sensor read: %s\n" (String.concat ~sep:" " (List.rev s.commands));
+  printf "the recorder got:\n%s" (sdi12_text replies);
+  let mn l = List.reduce_exn l ~f:Float.min
+  and mx l = List.reduce_exn l ~f:Float.max in
+  printf "break %.2f ms; marking after it %.2f ms; at most %.2f ms between a command's characters; line let go %.2f to %.2f ms after a command; edges at most %.1f cycles off the bit grid\n"
+    (mn s.breaks) (mn s.markings) s.gap_max (mn s.releases) (mx s.releases) s.edge_off
+;;
+
+let sdi12_session =
+  List.concat
+    [ [ sdi12_break ]; sdi12_command "0!"; sdi12_command "0I!"; sdi12_command "?!"
+    ; sdi12_command "0M!"; [ sdi12_wait ]; sdi12_command "0D0!"
+    ; sdi12_command "0MC!"; sdi12_command "0D0!" ]
+;;
+
+let%expect_test "sdi12.s: a data recorder's session with a sensor written from SDI-12 1.4, within its timing limits" =
+  (* the standard's example of a CRC (4.4.12.3): 0D0!0+3.14OqZ<CR><LF> *)
+  printf "CRC of \"0+3.14\": %s\n"
+    (String.of_char_list (List.map (Sdi12_node.crc_chars (Sdi12_node.of_string "0+3.14")) ~f:Char.of_int_exn));
+  (* 100 times faster than real time: a bit is 416.67 cycles, and the recording is written at 2 us
+     a cycle, so it has the real timing *)
+  let s = Sdi12_node.create ~bit:(50_000. /. 120.) ~ms:500. '0' in
+  let ls, replies = sdi12_run ~record:"sdi12" ~speedup:100 ~sensors:[ s ] ~replies:64 sdi12_session in
+  sdi12_print s replies;
+  let cmds = List.concat_map (List.rev s.commands) ~f:Sdi12_node.of_string in
+  Lockstep.note ls "commands" cmds;
+  Lockstep.note ls "responses" (List.filter replies ~f:(fun w -> w < 0x100));
+  Lockstep.note ls "breaks" [ List.length s.breaks ];
+  [%expect {|
+    CRC of "0+3.14": OqZ
+    the sensor read: 0! 0I! ?! 0M! 0D0! 0MC! 0D0!
+    the recorder got:
+    0<CR><LF>
+    014PEMUTESTSENSOR100<CR><LF>
+    0<CR><LF>
+    00011<CR><LF>
+    0<CR><LF>
+    0+3.14<CR><LF>
+    00001<CR><LF>
+    0+3.14OqZ<CR><LF>
+    break 12.50 ms; marking after it 10.00 ms; at most 0.00 ms between a command's characters; line let go 0.00 to 0.00 ms after a command; edges at most 0.7 cycles off the bit grid
+    |}]
+;;
+
+let%expect_test "sdi12.s: no sensor at the address, and the host's retries" =
+  let s = Sdi12_node.create ~bit:(50_000. /. 120.) ~ms:500. '0' in
+  let _, replies =
+    sdi12_run ~speedup:100 ~sensors:[ s ] ~replies:3
+      (List.concat [ [ sdi12_break ]; sdi12_command "1!"; sdi12_command "1!"; sdi12_command "1!" ])
+  in
+  printf "%s\n" (sdi12_text replies);
+  if not (List.is_empty s.errors) then raise_s [%message (s.errors : string list)];
+  [%expect {| <8001><8001><8001> |}]
+;;
+
+let%expect_test "sdi12.s: acknowledge active at the real 1200 baud" =
+  let s = Sdi12_node.create ~bit:(50_000_000. /. 1200.) ~ms:50_000. '0' in
+  let _, replies = sdi12_run ~speedup:1 ~sensors:[ s ] ~replies:3 (sdi12_break :: sdi12_command "0!") in
+  sdi12_print s replies;
+  [%expect {|
+    the sensor read: 0!
+    the recorder got:
+    0<CR><LF>
+    break 12.50 ms; marking after it 10.00 ms; at most 0.00 ms between a command's characters; line let go 0.00 to 0.00 ms after a command; edges at most 0.7 cycles off the bit grid
+    |}]
+;;

@@ -19,6 +19,21 @@ USB_PIDS = {"DATA0": 0xC3, "DATA1": 0x4B, "ACK": 0xD2, "NAK": 0x5A, "STALL": 0x1
             "SETUP": 0x2D, "IN": 0x69, "OUT": 0xE1, "SOF": 0xA5}
 
 
+def without_frame_errors(lines):
+    # the bytes of "uart=...-data:...-warnings" lines, but not one followed by "Frame error"
+    out = []
+    for line in lines:
+        if line.startswith("Frame error"):
+            if out:
+                out.pop()
+        else:
+            out += last_hex(line)
+    return out
+
+
+without_frame_errors.whole = True
+
+
 def last_hex(line):
     # "55" (uart, spi) or "Data write: 5A" (i2c); other lines (i2c's bare "Write") carry no byte
     m = re.search(r"(?:^|: )([0-9A-Fa-f]{2})$", line)
@@ -422,6 +437,13 @@ CASES = {
     "iec": (["iec:data=uio0:clk=uio1:atn=uio2"],
             [("bytes", "iec=items", lambda l: [int(l, 16)]),
              ("eoi", "iec=eoi", lambda l: [1 if l.strip() == "EOI" else 0])]),
+    # SDI-12: 1200 baud 7E1 in negative logic; the recorder's commands on its TX, the sensor's
+    # responses on its RX. The decoder reads a break both as a break and as a byte 00 with a frame
+    # error: the commands leave out bytes with a frame error, and the breaks are counted
+    "sdi12": (["uart:tx=uo0:rx=ui3:baudrate=1200:data_bits=7:parity=even:invert_tx=yes:invert_rx=yes"],
+              [("commands", "uart=tx-data:tx-warnings", without_frame_errors),
+               ("responses", "uart=rx-data", last_hex),
+               ("breaks", "uart=tx-break", lambda l: [1] if l.startswith("Break") else [])]),
     # SWO at 2 Mbaud: the UART decoder, and the ITM decoder on top of it
     "itm": (["uart:rx=uo0:baudrate=2000000", "arm_itm"],
             [(k, "arm_itm=software:timestamp", lambda l, k=k: itm(l, k)) for k in ("text", "values", "timestamps")]),
@@ -494,7 +516,8 @@ def main():
         want = dict((l.split()[0], [int(x, 16) for x in l.split()[1:]])
                     for l in exp.read_text().splitlines() if l.strip())
         for key, selector, parse in checks:
-            got = [v for line in decode(vcd, stack, selector, name) for v in parse(line)]
+            lines = decode(vcd, stack, selector, name)
+            got = parse(lines) if getattr(parse, "whole", False) else [v for line in lines for v in parse(line)]
             ok = got == want.get(key)
             bad += not ok
             rows.append((name, stack[-1].split(":")[0], key, hexes(want.get(key, [])),
