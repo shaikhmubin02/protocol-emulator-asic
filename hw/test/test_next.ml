@@ -684,3 +684,48 @@ let%expect_test "sdi12.s: acknowledge active at the real 1200 baud" =
     break 12.50 ms; marking after it 10.00 ms; at most 0.00 ms between a command's characters; line let go 0.00 to 0.00 ms after a command; edges at most 0.7 cycles off the bit grid
     |}]
 ;;
+
+(* ---------------- TDM audio ---------------- *)
+
+let%expect_test "tdm_tx.s: 4 slots of 16 bits at 48 kHz from a 49.152 MHz clock, within the timing limits of the TLV320ADC3140's TDM output, read by a receiver written from its data sheet" =
+  let ns_per_cycle = 1e9 /. 49.152e6 in
+  let ls = Lockstep.create (Post_util.load "tdm_tx.s") in
+  Lockstep.record ls ~ns_per_cycle "tdm_tx";
+  let first = 0x1234
+  and step = 0x4321 in
+  let pending = Queue.of_list [ first; step ] in
+  let cycles = (12 * 1024) + 100 in
+  let bclk = Array.create ~len:cycles 0
+  and fsync = Array.create ~len:cycles 0
+  and sd = Array.create ~len:cycles 0 in
+  for c = 0 to cycles - 1 do
+    let send = Queue.peek pending in
+    let _, wrote = Lockstep.step ?send ls Model.Pads.zero in
+    if wrote then ignore (Queue.dequeue_exn pending : int);
+    let uo = Lockstep.uo ls in
+    bclk.(c) <- uo land 1;
+    fsync.(c) <- (uo lsr 1) land 1;
+    sd.(c) <- (uo lsr 2) land 1
+  done;
+  let r = Tdm_node.read ~ns_per_cycle ~slots:4 ~bits:16 ~bclk ~fsync ~sd in
+  if not (List.is_empty r.errors) then raise_s [%message (r.errors : string list)];
+  let sent = List.init (List.length r.words) ~f:(fun k -> (first + (k * step)) land 0xFFFF) in
+  let mn l = List.reduce_exn l ~f:Int.min
+  and mx l = List.reduce_exn l ~f:Int.max in
+  printf "%d FSYNC pulses, %d words, each the one sent: %b\n" r.frames (List.length r.words)
+    ([%equal: int list] r.words sent);
+  printf "first frame: %s\n" (String.concat ~sep:" " (List.map (List.take r.words 4) ~f:(sprintf "%04x")));
+  printf "BCLK period %d to %d cycles (%.1f ns, %.4f MHz), high %d to %d, low %d to %d; a frame every %.3f us\n"
+    (mn r.periods) (mx r.periods) (Float.of_int (mx r.periods) *. ns_per_cycle)
+    (1000. /. (Float.of_int (mx r.periods) *. ns_per_cycle))
+    (mn r.highs) (mx r.highs) (mn r.lows) (mx r.lows)
+    (64. *. Float.of_int (mx r.periods) *. ns_per_cycle /. 1000.);
+  printf "FSYNC and SDOUT change only in the cycle of a BCLK rising edge; FSYNC one BCLK wide, every 64\n";
+  Lockstep.note ls "words" r.words;
+  [%expect {|
+    13 FSYNC pulses, 48 words, each the one sent: true
+    first frame: 1234 5555 9876 db97
+    BCLK period 16 to 16 cycles (325.5 ns, 3.0720 MHz), high 8 to 8, low 8 to 8; a frame every 20.833 us
+    FSYNC and SDOUT change only in the cycle of a BCLK rising edge; FSYNC one BCLK wide, every 64
+    |}]
+;;

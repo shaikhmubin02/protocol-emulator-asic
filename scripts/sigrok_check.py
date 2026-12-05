@@ -444,6 +444,9 @@ CASES = {
               [("commands", "uart=tx-data:tx-warnings", without_frame_errors),
                ("responses", "uart=rx-data", last_hex),
                ("breaks", "uart=tx-break", lambda l: [1] if l.startswith("Break") else [])]),
+    # TDM: 4 slots of 16 bits, taken on the falling edge of the bit clock
+    "tdm_tx": (["tdm_audio:clock=uo0:frame=uo1:data=uo2:bps=16:channels=4:edge=falling"],
+               [("words", "tdm_audio", lambda l: [int(m.group(1), 16)] if (m := re.match(r"Channel \d+: ([0-9a-f]{4})$", l)) else [])]),
     # SWO at 2 Mbaud: the UART decoder, and the ITM decoder on top of it
     "itm": (["uart:rx=uo0:baudrate=2000000", "arm_itm"],
             [(k, "arm_itm=software:timestamp", lambda l, k=k: itm(l, k)) for k in ("text", "values", "timestamps")]),
