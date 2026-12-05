@@ -74,7 +74,7 @@ let%expect_test "dshot.s: DShot600, 300 and 150 frames read by an ESC written fr
 
 (* ---------------- I2S ---------------- *)
 
-let%expect_test "i2s_tx.s: 16-bit stereo at 48 kHz from a 50 MHz clock, read by an I2S receiver written from the I2S specification" =
+let%expect_test "i2s_tx.s: 16-bit stereo at 48 kHz from a 50 MHz clock, within the timing limits of the I2S specification, read by a receiver written from it" =
   let ls = Lockstep.create (Post_util.load "i2s_tx.s") in
   Lockstep.record ls ~ns_per_cycle:20. "i2s_tx";
   let step = 0x0123 in
@@ -109,6 +109,18 @@ let%expect_test "i2s_tx.s: 16-bit stereo at 48 kHz from a 50 MHz clock, read by 
     (50. /. mean r.periods) (mn r.periods) (mx r.periods) (mn r.highs) (mx r.highs)
     (50_000. /. mean r.frames);
   printf "SD and WS steady for at least %d cycles before every rising edge\n" r.min_setup;
+  (* the I2S specification (1996), figure 2 and table 1: a transmitter that makes the clock keeps
+     it high and low for 0.35 Ttr at least (Ttr its shortest allowed period; here the longest
+     period, which is stricter), and changes SD and WS no later than 0.8 T after a rising edge, so
+     they are steady 0.2 T before the next. A low lasts at least the shortest period less the
+     longest high. *)
+  let t = Float.of_int (mx r.periods)
+  and high = Float.of_int (mn r.highs)
+  and low = Float.of_int (mn r.periods - mx r.highs)
+  and setup = Float.of_int r.min_setup in
+  let ok = Float.(high >= 0.35 * t && low >= 0.35 * t && setup >= 0.2 * t) in
+  printf "I2S transmitter timing (high and low 0.35 T, SD and WS steady 0.2 T before a rising edge, at least): %s\n"
+    (if ok then "met" else "NOT MET");
   (* the first 16 words in the order they were sent, right and left in turn *)
   Lockstep.note ls "words" (List.map (List.take r.words 16) ~f:snd);
   [%expect {|
@@ -116,6 +128,7 @@ let%expect_test "i2s_tx.s: 16-bit stereo at 48 kHz from a 50 MHz clock, read by 
     left rises by 0x0123, right falls by 0x0123, every frame
     BCLK 1.5359 MHz (periods 32 to 33 cycles, high 16 to 17); sample rate 47.997 kHz
     SD and WS steady for at least 13 cycles before every rising edge
+    I2S transmitter timing (high and low 0.35 T, SD and WS steady 0.2 T before a rising edge, at least): met
     |}]
 ;;
 
@@ -124,7 +137,7 @@ let%expect_test "i2s_tx.s: 16-bit stereo at 48 kHz from a 50 MHz clock, read by 
 let mdio_write phy reg data = [ (1 lsl 10) lor (phy lsl 5) lor reg; data ]
 let mdio_read phy reg = [ (2 lsl 10) lor (phy lsl 5) lor reg ]
 
-let%expect_test "mdio.s: clause 22 reads and writes to a PHY written from IEEE 802.3 clause 22" =
+let%expect_test "mdio.s: clause 22 reads and writes to a PHY written from IEEE 802.3 clause 22, within its timing limits" =
   let ls = Lockstep.create (Post_util.load "mdio.s") in
   Lockstep.record ls ~ns_per_cycle:20. "mdio";
   let phy = Mdio_node.create ~addr:1 ~delay:10 in
@@ -154,10 +167,18 @@ let%expect_test "mdio.s: clause 22 reads and writes to a PHY written from IEEE 8
   let highs =
     List.filter_map phy.falls ~f:(fun f -> List.find phy.rises ~f:(fun r -> r < f) |> Option.map ~f:(fun r -> f - r))
   in
+  let lows =
+    List.filter_map phy.rises ~f:(fun r -> List.find phy.falls ~f:(fun f -> f < r) |> Option.map ~f:(fun f -> r - f))
+  in
   let mn l = List.reduce_exn l ~f:Int.min in
   let inside = List.filter periods ~f:(fun p -> p < 100) in
-  printf "MDC: period at least %d cycles (%d ns), high at least %d cycles; MDIO steady %d+ cycles before each rising edge, %d changes on an edge\n"
-    (mn inside) (mn inside * 20) (mn highs) phy.min_setup phy.hold_bad;
+  (* 22.2.2.13: MDC high and low for 160 ns at least, a period of 400 ns at least; 22.3.4: MDIO
+     from the station set up 10 ns before the rising edge and held 10 ns after it (no change in
+     the cycle of the edge: held 20 ns) *)
+  if mn inside * 20 < 400 || mn highs * 20 < 160 || mn lows * 20 < 160 || phy.min_setup * 20 < 10 || phy.hold_bad > 0
+  then raise_s [%message "outside clause 22's timing" (mn inside : int) (mn highs : int) (mn lows : int)];
+  printf "MDC: period at least %d cycles (%d ns), high and low at least %d and %d cycles; MDIO steady %d+ cycles before each rising edge, %d changes on an edge\n"
+    (mn inside) (mn inside * 20) (mn highs) (mn lows) phy.min_setup phy.hold_bad;
   Lockstep.note ls "reads" (List.rev !replies);
   Lockstep.note ls "writes" (List.filter_map phy.frames ~f:(fun f -> if f.write then Some f.data else None) |> List.rev);
   [%expect {|
@@ -171,7 +192,7 @@ let%expect_test "mdio.s: clause 22 reads and writes to a PHY written from IEEE 8
     PHY 1 saw: write register 2 = 0x1234
     PHY 1 saw: read register 2 = 0x0007
     the chip read: 0007 c0f1 1200 782d 0de1 ffff 0007
-    MDC: period at least 24 cycles (480 ns), high at least 12 cycles; MDIO steady 4+ cycles before each rising edge, 0 changes on an edge
+    MDC: period at least 24 cycles (480 ns), high and low at least 12 and 12 cycles; MDIO steady 4+ cycles before each rising edge, 0 changes on an edge
     |}]
 ;;
 

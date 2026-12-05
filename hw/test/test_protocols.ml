@@ -203,7 +203,7 @@ let ws2812_frames =
   ]
 ;;
 
-let%expect_test "ws2812.s drives an LED chain" =
+let%expect_test "ws2812.s drives an LED chain, within the datasheet's timing limits" =
   let prog = load "ws2812.s" in
   let m = Model.create prog in
   let leds = Ws2812.create ~n:8 ~ns_per_cycle:20 in
@@ -247,7 +247,7 @@ let onewire_run ?device ~cycles commands =
   prog, Host.received host
 ;;
 
-let%expect_test "onewire.s reads a device's ROM ID" =
+let%expect_test "onewire.s reads a device's ROM ID, within the 1-Wire timing limits" =
   printf "CRC-8 of the example in Maxim's app note 27: %02X\n"
     (crc8 [ 0x02; 0x1C; 0xB8; 0x01; 0x00; 0x00; 0x00 ]);
   let dev =
@@ -278,7 +278,7 @@ let%expect_test "onewire.s reads a device's ROM ID" =
 
 (* ---------------- USB low speed ---------------- *)
 
-let%expect_test "usb_tx.s: low-speed packets, checked by a receiver written from the USB spec" =
+let%expect_test "usb_tx.s: low-speed packets, checked by a receiver written from the USB spec and its timing limits" =
   let prog = load "usb_tx.s" in
   let m = Model.create prog in
   (* at 48 MHz *)

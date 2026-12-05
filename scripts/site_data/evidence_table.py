@@ -39,8 +39,9 @@ SIGROK_RECORDINGS = {"jtag": ["jtag_host", "jtag_tap", "jtag_mon"], "swd": ["swd
                      "qi": ["qi_tx"], "pdi_after": ["pdi"]}
 # files with SAT proofs of fabric configurations
 PROOF_TESTS = ["test_bitstream_proof.ml", "test_post.ml", "test_post2.ml", "test_usb.ml"]
-# test name fragments that mean "checked against limits from the specification"
-SPEC_WORDS = re.compile(r"spec timing|\+-1\.5%|ppm|jitter|tolerance|fastest|802\.3|written from|acknowledged", re.I)
+# test name fragments that mean "checked against timing or tolerance limits from the
+# specification": a test is named so only when it fails (or prints a verdict) if they are broken
+SPEC_WORDS = re.compile(r"timing|tolerance|jitter|ppm|\+-1\.5%", re.I)
 
 
 def read(path):
@@ -188,7 +189,10 @@ def main():
            "- sigrok: recordings of the RTL's pins read by a stock sigrok decoder (`scripts/sigrok_check.py`);",
            "  `jtag_host`, `jtag_tap` and `jtag_mon` share one recording, and so do `usb_dev_rx` and `usb_dev_tx`;",
            "  `spi_master` also counts the SD card, nRF24L01+ and SX1276 recordings, devices the host drives through it.",
-           "- Spec limits: tests whose names say they check timing or tolerance limits from the specification.",
+           "- Spec limits: tests whose names say they check timing or tolerance limits from the specification;",
+           "  each fails, or prints a measurement or verdict that would change, if its limits are broken. The",
+           "  jitter test of `eth_rx` only measures, and falls short: at 802.3's +-13.5 ns of jitter it reads",
+           "  none of its 30 frames right (`docs/info.md`).",
            "- Fabric configuration: the LUT fabric configuration the tests load with it; proved means a SAT",
            "  proof that it computes its rule for every state and input.",
            "- Linux software: run against unmodified Linux tools through the Verilator harness (`sim/`).",

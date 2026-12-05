@@ -80,7 +80,7 @@ let fcs_ends_in_0 =
   |> List.find_exn ~f:(fun d -> crc32_eth d lsr 31 = 0)
 ;;
 
-let%expect_test "eth_tx.s: frames checked by a receiver written from 802.3" =
+let%expect_test "eth_tx.s: frames checked by a receiver written from 802.3, TP_IDL within its timing limits" =
   List.iter
     [ "ARP request", arp; "61 bytes", random_bytes ~seed:1 61; "64 bytes", random_bytes ~seed:2 64
     ; "126 bytes", random_bytes ~seed:3 126; "FCS ends 0", fcs_ends_in_0 ]
@@ -107,7 +107,7 @@ let%expect_test "eth_tx.s: frames checked by a receiver written from 802.3" =
 ;;
 
 (* 802.3: a link pulse every 16 +- 8 ms, also 16 +- 8 ms after the start of TP_IDL *)
-let%expect_test "eth_tx.s: link pulses" =
+let%expect_test "eth_tx.s: link pulses, within 802.3's timing limits" =
   let rx = run_tx ~cycles:2_600_000 ~at:[ 1_700_000 ] arp in
   let pulses = List.rev rx.link_pulses in
   let frame = List.hd_exn rx.frames in

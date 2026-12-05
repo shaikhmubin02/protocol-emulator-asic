@@ -59,7 +59,7 @@ let usb_crc_init = 0xFFFF lsl 16
 let clock_hz = 48e6
 let us n = Float.iround_up_exn (n *. clock_hz /. 1e6)
 
-let%expect_test "a USB keyboard: enumerated by a host written from the USB 2.0 spec, then typing" =
+let%expect_test "a USB keyboard: enumerated by a host written from the USB 2.0 spec and its timing limits, then typing" =
   let module H = Chip_host in
   let module U = Usb_host in
   let h = H.create () in

@@ -540,7 +540,7 @@ let%expect_test "usb_rx.s in lockstep, fed 1.5% slow" =
   [%expect {| 8000 cycles in lockstep, 10 words received |}]
 ;;
 
-let%expect_test "eth_tx.s in lockstep, checked by the 802.3 receiver" =
+let%expect_test "eth_tx.s in lockstep, checked by the 802.3 receiver and its timing limits" =
   let data = List.init 60 ~f:(fun k -> (k * 37) land 0xFF) in
   let program =
     match Asm.assemble (In_channel.read_all "../firmware/eth_tx.s" ^ Devices.eth_frame_code data) with

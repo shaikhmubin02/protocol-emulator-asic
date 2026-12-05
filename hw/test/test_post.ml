@@ -657,7 +657,7 @@ let run_dmx_tx ?(name = "") ?(mark_bits = 0) ~break_bits ~mab_bits packets ~cycl
   ls, samples
 ;;
 
-let%expect_test "dmx_tx.s: packets checked by a receiver written from E1.11" =
+let%expect_test "dmx_tx.s: packets checked by a receiver written from E1.11, within its transmitter timing limits" =
   (* a 4 us mark between slots here: sigrok's dmx512 decoder needs one (see sigrok_check.py) *)
   let ls, samples =
     run_dmx_tx ~name:"dmx_tx" ~mark_bits:1 ~break_bits:44 ~mab_bits:3 dmx_tx_packets ~cycles:80_000
@@ -674,7 +674,7 @@ let%expect_test "dmx_tx.s: packets checked by a receiver written from E1.11" =
     |}]
 ;;
 
-let%expect_test "dmx_tx.s: the shortest break and MAB E1.11 lets a transmitter send" =
+let%expect_test "dmx_tx.s: the shortest break and MAB that E1.11's transmitter timing allows" =
   let _, samples = run_dmx_tx ~break_bits:23 ~mab_bits:3 [ [ 0x00; 0x5A ]; [ 0x00; 0xA5 ] ] ~cycles:24_000 in
   let packets, worst = Dmx_node.read samples in
   print_dmx_seen packets worst;
@@ -716,7 +716,7 @@ let run_dmx_rx ?(name = "") ~address ~footprint line =
   ls, List.rev !got
 ;;
 
-let%expect_test "dmx_rx.s: a fixture at address 3 with 4 channels, against a line from E1.11" =
+let%expect_test "dmx_rx.s: a fixture at address 3 with 4 channels, against a line from E1.11, breaks and MABs either side of its receiver timing limits" =
   let open Dmx_node in
   let packets =
     [ packet ~gap_us:4 [ 0x00; 0x11; 0x22; 0x33; 0x44; 0x55; 0x66; 0x77; 0x88 ]

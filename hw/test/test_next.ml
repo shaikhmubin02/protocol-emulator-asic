@@ -32,7 +32,7 @@ let morse_run ?record ?(idle_dots = 12) ~tick ~ticks_per_dot text =
   ls, Morse_node.read ~dot ~key:(Queue.to_array key) ~tone:(Queue.to_array tone)
 ;;
 
-let%expect_test "morse.s: every character of the keyer, read by a receiver written from ITU-R M.1677-1" =
+let%expect_test "morse.s: every character of the keyer, with the timing of ITU-R M.1677-1, read by a receiver written from it" =
   (* the shortest tick and about the shortest dot the program allows, so its longest paths
      between two ticks and its longest look-up are tested *)
   let tick = 32
@@ -122,6 +122,12 @@ let qi_print ~ms_per_cycle (r : Qi_node.t) =
   List.iter r.packets ~f:(fun p ->
     printf "%02x: %d message bytes, checksum %02x, preamble %d bits\n" p.header (List.length p.message) p.checksum p.preamble_bits);
   let ms c = Float.of_int c *. ms_per_cycle in
+  (* 5.2.2.2: f_CLK is 2 kHz +- 4%, so transitions come half a bit (250 us at 2 kHz) or a bit
+     (500 us) apart, at a clock of 1920 to 2080 Hz *)
+  List.iter r.intervals ~f:(fun c ->
+    let us = ms c *. 1000. in
+    let at nominal = Float.(us >= nominal / 1.04 && us <= nominal / 0.96) in
+    if not (at 250. || at 500.) then raise_s [%message "transitions outside 2 kHz +- 4%" (us : float)]);
   printf "transitions %s cycles apart (%s us)\n"
     (String.concat ~sep:" and " (List.map r.intervals ~f:Int.to_string))
     (String.concat ~sep:" and " (List.map r.intervals ~f:(fun c -> sprintf "%.0f" (ms c *. 1000.))));
@@ -132,12 +138,14 @@ let qi_print ~ms_per_cycle (r : Qi_node.t) =
     and start = List.map pairs ~f:(fun (a, b) -> ms (b.start - a.end_)) in
     let mn l = List.reduce_exn l ~f:Float.min
     and mx l = List.reduce_exn l ~f:Float.max in
+    if Float.(mn silent < 6. || mn start < 11.5 || mx start > 19.)
+    then raise_s [%message "outside Table 17" (silent : float list) (start : float list)];
     printf "silent %.3f to %.3f ms (t_silent: 6 at least); next packet %.3f to %.3f ms after one ends (t_start: 11.5 to 19)\n"
       (mn silent) (mx silent) (mn start) (mx start)
   | _ -> ()
 ;;
 
-let%expect_test "qi_tx.s: Qi packets of every size range, read by a power transmitter written from the Qi v1.2.3 specification" =
+let%expect_test "qi_tx.s: Qi packets of every size range, within the timing limits of Qi v1.2.3, read by a power transmitter written from it" =
   (* 50 times faster than real time: a half bit is 250 cycles, and the recording is written at
      1 us a cycle, so it has the real timing *)
   let ls, r = qi_run ~record:"qi" ~scale:50 ~tick:250 ~preamble:11 ~still:20 qi_packets in
@@ -296,7 +304,7 @@ let pdi_print (dev : Pdi_node.t) replies =
     (mn dev.highs) (mx dev.highs) (mn dev.lows) (mx dev.lows) dev.both_drove
 ;;
 
-let%expect_test "pdi.s: a programming session with an XMEGA PDI written from the XMEGA AU manual" =
+let%expect_test "pdi.s: a programming session with an XMEGA PDI written from the XMEGA AU manual, within its enable timing limits and above its slowest clock" =
   let _, dev, replies = pdi_run ~record:"pdi" ~half:25 pdi_session in
   pdi_print dev replies;
   [%expect {|

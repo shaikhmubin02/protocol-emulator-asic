@@ -148,7 +148,7 @@ let run_i2c ~q ~late =
   Host.received mhost, Host.received thost, timing
 ;;
 
-let%expect_test "i2c_target.s against i2c_master.s, at 100 and 400 kHz" =
+let%expect_test "i2c_target.s against i2c_master.s, at 100 and 400 kHz, the bus within the spec timing" =
   List.iter [ "standard", 100, false; "fast", 25, true ] ~f:(fun (name, q, fast) ->
     List.iter [ "host keeps up", 1; "host late", 300 * q ] ~f:(fun (how, late) ->
       let m, t, timing = run_i2c ~q ~late in
