@@ -24,6 +24,14 @@ at 42 MHz or less if timing must hold at that corner. Hold timing is met at ever
 The USB programs are written for a 48 MHz clock (32 cycles a USB bit), so they need the chip
 clocked at 48 MHz; every other program is written for 50 MHz.
 
+Power at 50 MHz and the typical corner, worked out by OpenSTA from the signed-off netlist and its
+parasitics with each net's switching taken from a gate-level simulation: 15.2 mW averaged over a
+test in which the four engines each do a transfer at the same time (SPI, UART, I2C and 1-Wire),
+from when they start to the end, and 14.0 mW with the clock running and every other input still.
+Most of it is the clock: its tree, the clock inputs of the design's 2,989 flops (nothing gates the
+clock) and the four program memories, so the switching of that test adds only about 1.2 mW. This
+is an estimate from the tools, not a measurement on silicon.
+
 The engines share a 32-bit cycle counter and eight event flags, so they can start together or
 wait for each other. Programs that need exact timing keep a deadline in a register and wait for
 the counter to reach it, so their timing doesn't depend on which way the code branched. Pins 0

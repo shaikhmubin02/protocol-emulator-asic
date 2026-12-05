@@ -113,6 +113,10 @@ separately in OCaml, and most of the testing compares the two:
 - cocotb tests in `test/` that drive the chip only through its pins, as the board will. They
   also run on the signed-off netlist with the delays its sign-off timing analysis computed
   (`scripts/timing_sim/`): all pass at 50 MHz at the typical and fast corners.
+- Power from switching activity (`scripts/power/`): OpenSTA with the sign-off parasitics, each
+  net's switching taken from the four-protocol cocotb test on the signed-off netlist. At 50 MHz
+  and the typical corner, 15.2 mW while the four engines each do a transfer at the same time and
+  14.0 mW with only the clock running; an estimate from the tools, not a measurement.
 - The signed-off netlist against the RTL (`scripts/equiv/`): formally with Yosys (7059 of 7203
   matched points proven; the 144 at the mailbox FIFO heads and in the host's read data are
   tested, not proven), and in simulation, both under
@@ -191,6 +195,11 @@ from the gds run's SDF files (loading one takes Icarus 20 to 30 minutes):
 
     python3 scripts/timing_sim/fetch_sdf.py <owner/repo> <gds run id> gds
     bash scripts/timing_sim/run.sh gds/runs/wokwi typ
+
+The power estimate, from the gds run's `tt_submission` files (needs OpenSTA, GTKWave's `fst2vcd`
+and `PDK_ROOT`, as for `make GATES=yes`):
+
+    bash scripts/power/run.sh <path>/tt_submission
 
 Started from the Tiny Tapeout [ttihp-verilog-template](https://github.com/TinyTapeout/ttihp-verilog-template/tree/cmos5l).
 
