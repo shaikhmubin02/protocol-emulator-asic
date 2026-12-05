@@ -418,6 +418,10 @@ CASES = {
               [("insns", "avr_pdi=opcode", pdi_insn), ("prog", "avr_pdi=data-prog", pdi_data),
                ("dev", "avr_pdi=data-dev", pdi_data)])
        for name in ("pdi", "pdi_after")},
+    # the Commodore serial bus: every byte, commands and data both ways, and which carry EOI
+    "iec": (["iec:data=uio0:clk=uio1:atn=uio2"],
+            [("bytes", "iec=items", lambda l: [int(l, 16)]),
+             ("eoi", "iec=eoi", lambda l: [1 if l.strip() == "EOI" else 0])]),
     # SWO at 2 Mbaud: the UART decoder, and the ITM decoder on top of it
     "itm": (["uart:rx=uo0:baudrate=2000000", "arm_itm"],
             [(k, "arm_itm=software:timestamp", lambda l, k=k: itm(l, k)) for k in ("text", "values", "timestamps")]),

@@ -423,3 +423,139 @@ let%expect_test "itm.s: ITM packets on SWO with local timestamps, read by a trac
     timestamp 2250, line 2250: equal
     |}]
 ;;
+
+(* ---------------- Commodore serial bus (IEC) ---------------- *)
+
+(* run iec.s as the computer against [devices] (Iec_node, cycles in a microsecond [us]) with the
+   host words [words], until the last word is taken and [replies] words have come back, then a
+   while more; the lines are open collector: each is low if the chip or any device pulls it *)
+let iec_run ?record ~us ~devices ~replies words =
+  let ls = Lockstep.create (Post_util.load "iec.s") in
+  Option.iter record ~f:(fun name -> Lockstep.record ls ~ns_per_cycle:(1000. /. Float.of_int us) name);
+  let pending = Queue.of_list words in
+  let got = ref [] in
+  let drove_high = ref 0 in
+  let after = ref 0
+  and cycle = ref 0 in
+  while !after < 2000 * us do
+    let oe = Lockstep.uio_oe ls
+    and out = Lockstep.uio_out ls in
+    if oe land out land 7 <> 0 then incr drove_high;
+    let chip k = if (oe lsr k) land 1 = 1 && (out lsr k) land 1 = 0 then 0 else 1 in
+    let data = chip 0 land List.fold devices ~init:1 ~f:(fun a (d : Iec_node.t) -> a land d.data_out)
+    and clk = chip 1 land List.fold devices ~init:1 ~f:(fun a (d : Iec_node.t) -> a land d.clk_out)
+    and atn = chip 2 in
+    List.iter devices ~f:(fun d -> Iec_node.step d ~cycle:!cycle ~atn ~clk ~data);
+    let send = Queue.peek pending in
+    let read, wrote =
+      Lockstep.step ?send ~receive:true ls { Model.Pads.zero with uio_in = data lor (clk lsl 1) lor (atn lsl 2) }
+    in
+    if wrote then ignore (Queue.dequeue_exn pending : int);
+    Option.iter read ~f:(fun w -> got := w :: !got);
+    if Queue.is_empty pending && List.length !got >= replies then incr after;
+    incr cycle;
+    if !cycle > 20_000_000 then failwith "iec: the session did not finish"
+  done;
+  if !drove_high > 0 then raise_s [%message "the chip drove a line high" (!drove_high : int)];
+  ls, List.rev !got
+;;
+
+let iec_command b = 0x100 lor b
+let iec_data ?(last = false) b = (if last then 0x300 else 0x200) lor b
+let iec_release = 0x400
+let iec_read = 0x500
+
+(* what the C64 sends for OPEN 15,8,15,"I0", then for reading the status channel, then for
+   CLOSE 15: LISTEN 8, OPEN 15, "I0" (EOI on the last byte), UNLISTEN; TALK 8, secondary 15,
+   the turnaround, the bytes up to the last, UNTALK; LISTEN 8, CLOSE 15, UNLISTEN *)
+let iec_session =
+  [ iec_command 0x28; iec_command 0xFF; iec_data (Char.to_int 'I'); iec_data ~last:true (Char.to_int '0')
+  ; iec_command 0x3F; iec_release
+  ; iec_command 0x48; iec_command 0x6F; iec_read; iec_command 0x5F; iec_release
+  ; iec_command 0x28; iec_command 0xEF; iec_command 0x3F; iec_release ]
+;;
+
+let iec_status = List.map (String.to_list "00, OK,00,00\r") ~f:Char.to_int
+
+let iec_drive ~us = Iec_node.create ~us ~device:8 ~talk:(fun sa -> if sa = 15 then iec_status else [])
+
+let iec_print ~us (d : Iec_node.t) replies =
+  if not (List.is_empty d.errors) then raise_s [%message (d.errors : string list)];
+  let name (atn, b, eoi) =
+    let s =
+      if not atn
+      then if b >= 0x20 && b < 0x7f then sprintf "%C" (Char.of_int_exn b) else sprintf "%02x" b
+      else if b = 0x3F then "UNLISTEN"
+      else if b = 0x5F then "UNTALK"
+      else if b land 0xE0 = 0x20 then sprintf "LISTEN %d" (b land 0x1F)
+      else if b land 0xE0 = 0x40 then sprintf "TALK %d" (b land 0x1F)
+      else if b land 0xF0 = 0x60 then sprintf "SECOND %d" (b land 0xF)
+      else if b land 0xF0 = 0xE0 then sprintf "CLOSE %d" (b land 0xF)
+      else if b land 0xF0 = 0xF0 then sprintf "OPEN %d" (b land 0xF)
+      else sprintf "%02x" b
+    in
+    if eoi then s ^ " (EOI)" else s
+  in
+  printf "the drive read: %s\n" (String.concat ~sep:", " (List.rev_map d.received ~f:name));
+  printf "the drive sent: %S, EOI on the last byte: %b\n"
+    (String.of_char_list (List.rev_map d.sent ~f:(fun (b, _) -> Char.of_int_exn b)))
+    (List.equal Bool.equal (List.rev_map d.sent ~f:snd) (List.init (List.length d.sent) ~f:(fun k -> k = List.length d.sent - 1)));
+  printf "the computer got: %s\n" (String.concat ~sep:" " (List.map replies ~f:(sprintf "%04x")));
+  let u c = Float.of_int c /. Float.of_int us in
+  let mn l = List.reduce_exn l ~f:Int.min
+  and mx l = List.reduce_exn l ~f:Int.max in
+  printf "as talker: Ts %.1f us, Tv %.1f us, Tbb %.1f us, Tr %.1f us at least; Ttk %.1f to %.1f us\n"
+    (u d.ts_min) (u d.tv_min) (u d.tbb_min) (u d.tr_min) (u (mn d.ttk)) (u (mx d.ttk));
+  printf "as listener: bytes accepted within %.1f us; EOI answered after %.1f us, held %.1f us\n"
+    (u d.tf_max) (u (mn d.tye)) (u (mn d.tei))
+;;
+
+let%expect_test "iec.s: a command to the drive's channel 15, its status read back and CLOSE, against a drive written from Commodore's documents that checks ten timing limits of the serial bus table" =
+  (* 10 times faster than real time: 5 cycles a microsecond, and the recording is written at 200
+     ns a cycle, so it has the real timing *)
+  let us = 5 in
+  let d = iec_drive ~us in
+  let ls, replies = iec_run ~record:"iec" ~us ~devices:[ d ] ~replies:16 ((20 * us) :: iec_session) in
+  iec_print ~us d replies;
+  Lockstep.note ls "bytes" (List.rev_map d.bus ~f:fst);
+  Lockstep.note ls "eoi" (List.rev_map d.bus ~f:(fun (_, eoi) -> Bool.to_int eoi));
+  [%expect {|
+    the drive read: LISTEN 8, OPEN 15, 'I', '0' (EOI), UNLISTEN, TALK 8, SECOND 15, UNTALK, LISTEN 8, CLOSE 15, UNLISTEN
+    the drive sent: "00, OK,00,00\r", EOI on the last byte: true
+    the computer got: 8000 0030 0030 002c 0020 004f 004b 002c 0030 0030 002c 0030 0030 010d 8000 8000
+    as talker: Ts 59.0 us, Tv 60.0 us, Tbb 104.8 us, Tr 24.4 us at least; Ttk 21.4 to 21.4 us
+    as listener: bytes accepted within 1.2 us; EOI answered after 266.2 us, held 81.2 us
+    |}]
+;;
+
+let%expect_test "iec.s: a device that is not there, and one that is not listening" =
+  let us = 5 in
+  (* no device on the bus: nobody pulls DATA under ATN *)
+  let _, replies = iec_run ~us ~devices:[] ~replies:1 [ 20 * us; iec_command 0x28 ] in
+  printf "nobody on the bus: %s\n" (String.concat ~sep:" " (List.map replies ~f:(sprintf "%04x")));
+  (* device 8 on the bus, LISTEN 9: the commands go through, the data finds no listener *)
+  let d = iec_drive ~us in
+  let _, replies =
+    iec_run ~us ~devices:[ d ] ~replies:2 [ 20 * us; iec_command 0x29; iec_command 0x6F; iec_data 0x41; iec_command 0x3F; iec_release ]
+  in
+  printf "LISTEN 9 with device 8 there: %s\n" (String.concat ~sep:" " (List.map replies ~f:(sprintf "%04x")));
+  if not (List.is_empty d.errors) then raise_s [%message (d.errors : string list)];
+  [%expect {|
+    nobody on the bus: 8001
+    LISTEN 9 with device 8 there: 8001 8000
+    |}]
+;;
+
+let%expect_test "iec.s: the same at the real rate (20 us = 1000 cycles), with the same timing checks" =
+  let us = 50 in
+  let d = iec_drive ~us in
+  let _, replies = iec_run ~us ~devices:[ d ] ~replies:16 ((20 * us) :: iec_session) in
+  iec_print ~us d replies;
+  [%expect {|
+    the drive read: LISTEN 8, OPEN 15, 'I', '0' (EOI), UNLISTEN, TALK 8, SECOND 15, UNTALK, LISTEN 8, CLOSE 15, UNLISTEN
+    the drive sent: "00, OK,00,00\r", EOI on the last byte: true
+    the computer got: 8000 0030 0030 002c 0020 004f 004b 002c 0030 0030 002c 0030 0030 010d 8000 8000
+    as talker: Ts 59.9 us, Tv 60.0 us, Tbb 100.5 us, Tr 20.4 us at least; Ttk 20.1 to 20.1 us
+    as listener: bytes accepted within 0.1 us; EOI answered after 260.6 us, held 80.1 us
+    |}]
+;;
