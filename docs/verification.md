@@ -39,8 +39,18 @@ RTL equals the model, not that the model is right. Sections 4, 5 and 8 bring in 
 the specifications. Lockstep also covers only what the stimulus reaches, which is why section 9
 exists.
 
-**Command.** `cd hw && dune build @runtest`. **To make it fail:** change one operator in
-`hw/src/engine.ml`; section 9 does this 497 times.
+**In the browser too.** The write-up's playground runs the same model and assembler compiled to
+JavaScript (`hw/web`), where OCaml's integers are 32 bits wide instead of 63. A check builds the
+model both ways and runs each program in `hw/firmware` and its examples twice (once with a fabric
+configuration and random inputs), and 300 random programs with random fabric configurations and
+32-bit CRC settings: 410 of 410 runs give the same pins, words pushed to the host and registers in
+every cycle. Its first run found 7 random programs that differed. The model shifted a 16-bit
+register with OCaml's own shift by up to 63 places, which natively gives 0 for any count up to
+63; in JavaScript a shift count wraps around at 32, so a shift by 39 acts as a shift by 7. The model now gives 0 for any shift by 16 or more. Its
+native results did not change, and the lockstep tests pass as before.
+
+**Command.** `cd hw && dune build @runtest`; the browser build: `bash scripts/web_check.sh`.
+**To make it fail:** change one operator in `hw/src/engine.ml`; section 9 does this 497 times.
 
 ## 2. Proofs by induction on the generated Verilog
 

@@ -126,7 +126,8 @@ separately in OCaml, and most of the testing compares the two:
 
 ## Layout
 
-- `hw/` - Hardcaml source, the engine model, the assembler, firmware and tests
+- `hw/` - Hardcaml source, the engine model, the assembler, firmware and tests; `hw/web` builds
+  the assembler and the model for the browser, for the write-up's playground
 - `src/` - generated Verilog, plus the LibreLane config
 - `test/` - cocotb tests
 - `formal/` - property wrappers for the induction proofs
@@ -150,6 +151,12 @@ The Hardcaml tests (lockstep, protocols, SAT proofs):
 The induction proofs:
 
     bash scripts/prove.sh
+
+The browser build of the assembler and the model, and the check that it gives the same pins as
+the native build in every cycle, for every firmware and 300 random programs (needs `js_of_ocaml`
+and `node`):
+
+    bash scripts/web_check.sh
 
 The sigrok check (needs `sigrok-cli`):
 
