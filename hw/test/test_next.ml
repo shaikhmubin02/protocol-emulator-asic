@@ -729,3 +729,83 @@ let%expect_test "tdm_tx.s: 4 slots of 16 bits at 48 kHz from a 49.152 MHz clock,
     FSYNC and SDOUT change only in the cycle of a BCLK rising edge; FSYNC one BCLK wide, every 64
     |}]
 ;;
+
+(* ---------------- Apple Desktop Bus ---------------- *)
+
+let adb_talk addr reg = 0x100 lor (addr lsl 4) lor 0x0C lor reg
+let adb_listen addr reg = 0x100 lor (addr lsl 4) lor 0x08 lor reg
+let adb_reset = 0x400
+
+(* run adb.s as the host of [bus] (Adb_node, 50 cycles a microsecond) with the host words [words],
+   until every word is taken and 4 ms pass with no reply *)
+let adb_run ?record bus words =
+  let ls = Lockstep.create (Post_util.load "adb.s") in
+  Option.iter record ~f:(fun name -> Lockstep.record ls ~ns_per_cycle:20. name);
+  let pending = Queue.of_list (250 :: words) in
+  let got = ref []
+  and drove_high = ref 0
+  and cycle = ref 0
+  and after = ref 0 in
+  while !after < 200_000 do
+    let oe = Lockstep.uio_oe ls
+    and out = Lockstep.uio_out ls in
+    if oe land out land 1 = 1 then incr drove_high;
+    let host = if oe land 1 = 1 && out land 1 = 0 then 0 else 1 in
+    Adb_node.step bus ~cycle:!cycle ~host;
+    let send = Queue.peek pending in
+    let read, wrote = Lockstep.step ?send ~receive:true ls { Model.Pads.zero with uio_in = Adb_node.line bus } in
+    if wrote then ignore (Queue.dequeue_exn pending : int);
+    Option.iter read ~f:(fun w ->
+      got := w :: !got;
+      after := 0);
+    if Queue.is_empty pending then incr after;
+    incr cycle;
+    if !cycle > 3_000_000 then failwith "adb: the session did not finish"
+  done;
+  if !drove_high > 0 then raise_s [%message "the chip drove the line high" (!drove_high : int)];
+  ls, List.rev !got
+;;
+
+let%expect_test "adb.s: a keyboard and a mouse, written from Apple's Guide to the Macintosh Family Hardware, within the timing limits of its Table 8-14" =
+  (* the keyboard has two key transitions to report (key code 0 down, then up); the mouse a move
+     with the button down, Y -1 and X +2 *)
+  let bus =
+    Adb_node.create ~us:50.
+      [ Adb_node.keyboard ~keys:[ [ 0x00; 0x80 ] ] (); Adb_node.mouse ~moves:[ [ 0x7F; 0x82 ] ] () ]
+  in
+  let words =
+    [ adb_reset; adb_talk 2 3; adb_talk 3 3; adb_talk 2 0; adb_talk 2 0; adb_talk 3 0
+    ; adb_listen 3 3; 0x223; 0x302 (* address 3, service requests on, handler 2 *)
+    ; adb_talk 3 3; adb_talk 3 0 ]
+  in
+  let _, replies = adb_run ~record:"adb" bus words in
+  printf "the host got: %s\n" (String.concat ~sep:" " (List.map replies ~f:(sprintf "%04x")));
+  if not (List.is_empty bus.errors) then raise_s [%message (bus.errors : string list)];
+  let name c =
+    let a = c lsr 4 and r = c land 3 in
+    match (c lsr 2) land 3 with
+    | 3 -> sprintf "Talk %d R%d" a r
+    | 2 -> sprintf "Listen %d R%d" a r
+    | 1 -> sprintf "Flush %d" a
+    | _ -> "SendReset"
+  in
+  printf "the devices read: %s\n" (String.concat ~sep:", " (List.rev_map bus.commands ~f:name));
+  printf "they answered: %s\n"
+    (String.concat ~sep:", "
+       (List.rev_map bus.answers ~f:(fun (a, b) -> sprintf "%d: %s" a (String.concat ~sep:" " (List.map b ~f:(sprintf "%02x"))))));
+  printf "Listen data: %s; service requests: %d; resets: %d\n"
+    (String.concat ~sep:", "
+       (List.rev_map bus.listened ~f:(fun (a, b) -> sprintf "%d: %s" a (String.concat ~sep:" " (List.map b ~f:(sprintf "%02x"))))))
+    bus.srqs bus.resets;
+  let range l = sprintf "%.1f to %.1f" (List.reduce_exn l ~f:Float.min) (List.reduce_exn l ~f:Float.max) in
+  printf "the host's times (us): Attention %s, Sync %s, cells %s, a 0 low %s, a 1 low %s, stop bits %s, Listen data after %s\n"
+    (range bus.attentions) (range bus.syncs) (range bus.cells) (range bus.lows0) (range bus.lows1) (range bus.stops)
+    (range bus.tlts);
+  [%expect {|
+    the host got: 8000 0062 0001 c002 0063 0001 c002 0000 0080 c002 c000 007f 0082 8002 8000 0063 0002 8002 8000
+    the devices read: Talk 2 R3, Talk 3 R3, Talk 2 R0, Talk 2 R0, Talk 3 R0, Listen 3 R3, Talk 3 R3, Talk 3 R0
+    they answered: 2: 62 01, 3: 63 01, 2: 00 80, 3: 7f 82, 3: 63 02
+    Listen data: 3: 23 02; service requests: 4; resets: 1
+    the host's times (us): Attention 800.0 to 800.0, Sync 65.1 to 65.1, cells 99.8 to 100.2, a 0 low 64.8 to 65.0, a 1 low 34.9 to 35.0, stop bits 69.9 to 69.9, Listen data after 210.3 to 210.3
+    |}]
+;;
