@@ -8,7 +8,7 @@ fabric configuration in `hw/post`. I keep this page up to date as I go, failures
 
 How each one is checked:
 - the firmware runs on the engine RTL in lockstep with the reference model, cycle by cycle
-  (`hw/test/test_post.ml`, `test_post2.ml`, `test_usb.ml`, `test_planned.ml`, `test_next.ml`), against a model of the other end that I wrote from the protocol's
+  (`hw/test/test_post.ml`, `test_post2.ml`, `test_usb.ml`, `test_planned.ml`, `test_next.ml`, `test_next2.ml`), against a model of the other end that I wrote from the protocol's
   specification (`hw/test/*_node.ml`);
 - where the pair makes sense, two engines run the two ends against each other;
 - where a stock sigrok decoder exists, the recorded pins are decoded by it and compared with
@@ -58,6 +58,7 @@ How each one is checked:
 | SDI-12, the chip as the data recorder | fits | works at 1200 baud in negative logic (the pins carry the line's voltage, and the bit engine sends each frame inverted): a break of 12.5 ms (12 at least), 10 ms of marking after it (8.33 at least), commands with no gap between their characters (1.66 ms at most), the line let go at the end of each command's stop bit (within 7.5 ms), and the response read with time limits. Against a sensor written from SDI-12 version 1.4 that checks those times and each character's frame and parity: acknowledge active, identification, address query, a measurement with its service request and its data, and a measurement with a CRC, whose answer "0+3.14OqZ" is the standard's own example. With no sensor at the address, each of the host's tries gets "no response". Tested 100 times faster, and an acknowledge at the real 1200 baud. The host does the retries and decides when a break is needed; the sensor's checks of the 87 ms rule (a break before a command after 87 ms of marking, but a D0 within 87 ms of a service request) and of its 100 ms standby are not reached, as the host sends each command right after the last response | 119 | agrees on every character of the commands and the responses, and on the break (decoder note below) |
 | TDM audio, 4 slots of 16 bits | fits; 8 slots of 32 bits do not | works at 48 kHz from a 49.152 MHz clock (1024 x 48 kHz, a usual audio master clock): BCLK 3.072 MHz, exactly 16 cycles, high 8 and low 8; FSYNC one BCLK wide every 64 BCLKs; FSYNC and the data change in the very cycle BCLK rises, as one write to a group of three pins (the TLV320ADC3140's TDM output allows 18 ns, less than a cycle), with the slot offset of one BCLK the data sheet calls TX_OFFSET = 1. A receiver written from the TLV320ADC3140 data sheet read 48 words in 12 frames, each the one sent. A new program rather than the I2S one: at 50 MHz a BCLK would be 16.28 cycles, and the fractional clock does not fit in the 7 instructions there are between two edges. 8 slots of 32 bits not tried | 51 | agrees on every word |
 | Apple Desktop Bus, the chip as the host | fits | works at the real rate: Attention, Sync, commands, the answers to Talk read by the low time of each bit cell, Listen data, service requests and the global reset, against a keyboard and a mouse written from Apple's Guide to the Macintosh Family Hardware (2nd edition), chapter 8: both devices' register 3, the keyboard's two key transitions, the mouse's move with its button down, service requests from the device with data while the other is addressed, and the mouse's handler changed from 1 to 2 by a Listen to register 3 and read back. The devices check the host's times against the host column of Table 8-14: Attention 800.0 us (800, +-3%), Sync 65.1 us (65, +-3%), bit cells 99.8 to 100.2 us (100, +-3%), a 0 low 64.8 to 65.0 us and a 1 low 34.9 to 35.0 us (65 and 35, +-5%), stop bits 69.9 us (70, +-3%), the Listen data 210.3 us after the stop bit (140 to 260). Not done: a service request on the stop bit of a device's own answer (the Guide allows one on any transaction), which the program would read as a bad packet | 149 | no decoder in sigrok 0.7.2 |
+| Wii Nunchuk, the chip as the accessory | fits, the host supplying the report | works at 400 kHz with `i2c_target.s` unchanged, the host holding the Nunchuk's registers: the report at 0x00 and at 0x08 (a new one after each read of it) and the identifier at 0xFA. Against a Wii Remote written from WiiBrew's pages on extension controllers and NXP's I2C-bus specification (UM10204 Rev. 7.0, Fast-mode): the initialisation that leaves the data unencrypted (0x55 to register 0xF0, then 0x00 to 0xFB), the identifier (00 00 A4 20 00 00) and three reports, each the one the host gave, each read after a write of the register address, as in a user's procedure for third-party Nunchuks on WiiBrew's Nunchuck page. The target's data and acknowledge came at most 360 ns after SCL went low (0.9 us allowed), it never changed SDA while SCL was high, and the bus kept Fast-mode's minimum times for SCL low and high, START, STOP, bus free and data set-up, at no more than 400 kHz. Limits: the program does not tell the host how many bytes the controller will read, only, with its STOP word, that the read is over, so the host gives exactly as many bytes as the Wii Remote reads: six here (a real Wii Remote reads as many as its data reporting mode needs); the older initialisation, after which the data is encrypted, is not modelled | none new (`i2c_target.s`, 99) | agrees on every byte written and read (decoder limit below) |
 
 ## Rates
 
@@ -70,8 +71,8 @@ at the real 19200 bit/s. A faster test is the harder one for the firmware, since
 counts take a larger share of each bit. The USB keyboard runs at the real 1.5 Mbit/s from a
 48 MHz clock; only the waits between transfers are shorter than a real host's (a 20 us bus reset
 instead of 10 ms, which the device sees after 4 us; key polls 200 us apart instead of 10 ms).
-Of the protocols of `next.md`, PDI runs at its real 1 MHz clock, ITM at 2 Mbaud, TDM audio and the Apple Desktop
-Bus at their real rates, the Commodore serial bus 10 times faster with the whole session again at the
+Of the protocols of `next.md`, PDI runs at its real 1 MHz clock, ITM at 2 Mbaud, TDM audio, the Wii Nunchuk
+(400 kHz) and the Apple Desktop Bus at their real rates, the Commodore serial bus 10 times faster with the whole session again at the
 real rate, SDI-12 100 times faster with an acknowledge at the real 1200 baud, Qi 50 times faster with one
 packet at the real 2 kHz, and Morse at the shortest tick the program allows and about the
 shortest dot, with one run at a real 800 Hz sidetone.
@@ -164,6 +165,12 @@ did not; the specification settled it each time. The check works around each one
   request; the check leaves that one out.
 - SDI-12: the UART decoder reads the break both as a break and as a byte 00 with a frame error.
   The check leaves out bytes with a frame error and counts the breaks.
+- Wii Nunchuk: after each byte it takes for register 5, the decoder's register count goes to 1
+  instead of 0, and a STOP does not set it back, so from the second read on it names the bytes
+  after the wrong registers and sums up only the first read. The check takes the bytes in order
+  from its lines for each register. It also warns on the initialisation that leaves the data
+  unencrypted (it knows only 0x40 0x00) and on every write of just a register address, but
+  decodes on.
 - SD card: the decoder keeps its state from the first data block (which command it was, that
   the start token came, and the bytes of a block it read), so it follows one data block per
   capture. The SD test makes two captures of one run: the start-up and the write, then the read.

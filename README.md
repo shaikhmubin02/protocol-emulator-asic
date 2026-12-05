@@ -106,7 +106,7 @@ separately in OCaml, and most of the testing compares the two:
   I2C, 1-Wire, WS2812, USB, and after the freeze CAN, MIDI, DMX512, LIN, JTAG, SWD, NEC, RC-5,
   S/PDIF, Wiegand, PS/2, Modbus, CEC, DALI, I2S, MDIO, the USB keyboard's whole enumeration,
   the SD card, nRF24L01+ and SX1276 that the host runs through the SPI controller, Morse, Qi,
-  AVR PDI, ARM ITM trace, the Commodore serial bus, SDI-12 and TDM audio). All 96 decoded fields
+  AVR PDI, ARM ITM trace, the Commodore serial bus, SDI-12, TDM audio and the Wii Nunchuk). All 98 decoded fields
   agree with what the tests sent and received.
 - cocotb tests in `test/` that drive the chip only through its pins, as the board will. They
   also run on the signed-off netlist with the delays its sign-off timing analysis computed
