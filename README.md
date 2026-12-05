@@ -55,8 +55,10 @@ firmware, the host also runs an SD card, an nRF24L01+ radio and an SX1276 LoRa r
 SPI controller. From `next.md` so far: a Morse code keyer with a sidetone, the packets a Qi
 wireless power receiver sends (on the S/PDIF fabric configuration, unchanged), an AVR XMEGA
 PDI programmer, ARM ITM trace over SWO with local timestamps from the chip's cycle counter, the
-computer's side of the Commodore serial bus (IEC), an SDI-12 data recorder, TDM audio, and the host
-side of the Apple Desktop Bus. `docs/post-freeze/results.md` has each one next to the prediction I
+computer's side of the Commodore serial bus (IEC), an SDI-12 data recorder, TDM audio, the host
+side of the Apple Desktop Bus, a Wii Nunchuk (the I2C target unchanged), and a reader for SSI
+absolute encoders, whose program was written from the documents alone as a trial run of the blind
+round. `docs/post-freeze/results.md` has each one next to the prediction I
 wrote before trying it, what went wrong on the way, and the decoder limits found.
 
 Engines can be debugged on the chip over the host port: breakpoints, single cycle steps, and
