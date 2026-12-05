@@ -34,6 +34,35 @@ def without_frame_errors(lines):
 without_frame_errors.whole = True
 
 
+def nunchuk_bytes(lines):
+    # Every byte read, from the decoder's lines for each register. After each byte it takes for
+    # register 5 its register count goes to 1, not 0 (handle_reg_0x05 sets 0, then decode() adds
+    # 1), and a STOP does not set it back, so it names the bytes of every later read after the
+    # wrong registers, and sums up only the first read. Only the order of its lines and their
+    # values are used here, not their names.
+    out, b5 = [], {}
+    for line in lines:
+        m = re.match(r"(Analog stick [XY] position|Accelerometer [XYZ] value bits\[9:2\]): 0x([0-9A-F]+)$", line)
+        if m:
+            v = int(m.group(2), 16)
+            out.append(v >> 2 if m.group(1).startswith("Acc") else v)
+            continue
+        m = re.match(r"([ZC]): (not )?pressed$", line)
+        if m:
+            b5["b" + m.group(1)] = 1 if m.group(2) else 0
+            continue
+        m = re.match(r"Accelerometer ([XYZ]) value bits\[1:0\]: 0x([0-3])$", line)
+        if m:
+            b5["a" + m.group(1)] = int(m.group(2))
+            if m.group(1) == "Z":
+                out.append(b5["aZ"] << 6 | b5["aY"] << 4 | b5["aX"] << 2 | b5["bC"] << 1 | b5["bZ"])
+                b5 = {}
+    return out
+
+
+nunchuk_bytes.whole = True
+
+
 def last_hex(line):
     # "55" (uart, spi) or "Data write: 5A" (i2c); other lines (i2c's bare "Write") carry no byte
     m = re.search(r"(?:^|: )([0-9A-Fa-f]{2})$", line)
@@ -447,6 +476,14 @@ CASES = {
     # TDM: 4 slots of 16 bits, taken on the falling edge of the bit clock
     "tdm_tx": (["tdm_audio:clock=uo0:frame=uo1:data=uo2:bps=16:channels=4:edge=falling"],
                [("words", "tdm_audio", lambda l: [int(m.group(1), 16)] if (m := re.match(r"Channel \d+: ([0-9a-f]{4})$", l)) else [])]),
+    # the Wii Nunchuk, on the I2C decoder: what the Wii Remote writes, and every byte it reads
+    # (see nunchuk_bytes). The decoder knows only the old initialisation (0x40 0x00): it warns on
+    # the new one and on every write of just a register address, but reads on all the same
+    "nunchuk": (["i2c:scl=uio0:sda=uio1", "nunchuk"],
+                [("writes", "nunchuk=nunchuk-write",
+                  lambda l: [int(m.group(1), 16)] if (m := re.match(r"Nunchuk write: 0x([0-9A-F]{2})$", l)) else []),
+                 ("reads", "nunchuk=reg-0x00:reg-0x01:reg-0x02:reg-0x03:reg-0x04:bit-bz:bit-bc:bit-ax:bit-ay:bit-az",
+                  nunchuk_bytes)]),
     # SWO at 2 Mbaud: the UART decoder, and the ITM decoder on top of it
     "itm": (["uart:rx=uo0:baudrate=2000000", "arm_itm"],
             [(k, "arm_itm=software:timestamp", lambda l, k=k: itm(l, k)) for k in ("text", "values", "timestamps")]),

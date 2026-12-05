@@ -271,7 +271,7 @@ module I2c_timing = struct
     t.now <- t.now + 1
   ;;
 
-  (* minimums from the I2C spec (UM10204, table 10), in ns *)
+  (* minimums from the I2C spec (UM10204 Rev. 7.0, table 11), in ns *)
   let spec ~fast =
     if fast
     then

@@ -23,9 +23,9 @@ ASM = os.path.join(ROOT, "hw", "_build", "default", "bin", "asm.exe")
 # test_post.ml: the protocols written after the freeze; each test there runs the RTL in lockstep
 # with the model against a model of the other end, so it counts in both columns
 MODEL_TESTS = ["test_protocols.ml", "test_targets.ml", "test_ethernet.ml", "test_post.ml", "test_post2.ml",
-               "test_usb.ml", "test_planned.ml", "test_next.ml"]
+               "test_usb.ml", "test_planned.ml", "test_next.ml", "test_next2.ml"]
 LOCKSTEP_TESTS = ["test_lockstep.ml", "test_post.ml", "test_post2.ml", "test_usb.ml", "test_planned.ml",
-                  "test_next.ml"]
+                  "test_next.ml", "test_next2.ml"]
 DESIGNED_FOR = {"uart", "spi_master", "spi_target", "i2c_master", "i2c_target", "ws2812",
                 "onewire", "usb_tx", "usb_rx", "eth_tx", "eth_rx"}
 # recordings whose name is not a firmware's: the test that makes each one runs these programs
@@ -36,7 +36,9 @@ SIGROK_RECORDINGS = {"jtag": ["jtag_host", "jtag_tap", "jtag_mon"], "swd": ["swd
                      "sdcard": ["spi_master"], "sdcard_read": ["spi_master"],
                      "nrf24l01": ["spi_master"], "sx127x": ["spi_master"],
                      # test_next.ml
-                     "qi": ["qi_tx"], "pdi_after": ["pdi"]}
+                     "qi": ["qi_tx"], "pdi_after": ["pdi"],
+                     # test_next2.ml: the I2C target as a Wii Nunchuk
+                     "nunchuk": ["i2c_target"]}
 # files with SAT proofs of fabric configurations
 PROOF_TESTS = ["test_bitstream_proof.ml", "test_post.ml", "test_post2.ml", "test_usb.ml"]
 # test name fragments that mean "checked against timing or tolerance limits from the
