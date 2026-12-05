@@ -11,9 +11,10 @@
      FSYNC. Here N = 1: the MSB of slot 0 is in the BCLK after the one FSYNC is high in.
    - The receiver takes FSYNC and the data on the falling edge, half a BCLK after they are sent
      (my reading: the sheet gives the sending edge).
-   - Tables 7.10 and 7.11, with the transmitter making BCLK and FSYNC: BCLK high and low at least
-     14 ns; FSYNC no later than 18 ns after the BCLK edge (td(FSYNC)), SDOUT no later than 18 ns
-     (td(SDOUT-BCLK)).
+   - Table 7.11, with the transmitter making BCLK and FSYNC (master mode): BCLK high and low at
+     least 14 ns, and its frequency below 18.5 MHz when the receiver latches SDOUT on the other
+     edge (footnote 1), as here; FSYNC no later than 18 ns after the BCLK edge (td(FSYNC)),
+     SDOUT no later than 18 ns (td(SDOUT-BCLK)).
    Here, given the cycle time: BCLK's high and low times and period are measured and checked;
    FSYNC and SDOUT may change only in the cycle in which BCLK rises (one cycle later would be more
    than 18 ns at 49.152 MHz); FSYNC is high for one BCLK in every [slots] x [bits]. Every 16-bit
@@ -88,6 +89,7 @@ let read ~ns_per_cycle ~slots ~bits ~bclk ~fsync ~sd =
   let ns c = Float.of_int c *. ns_per_cycle in
   let mn l = Option.value (List.min_elt l ~compare:Int.compare) ~default:0 in
   if Float.(ns (mn !highs) < 14.) || Float.(ns (mn !lows) < 14.) then err 0 "BCLK high or low for less than 14 ns";
+  if Float.(1000. / ns (mn !periods) >= 18.5) then err 0 "BCLK at 18.5 MHz or more";
   { words = List.rev !words
   ; frames = !frames
   ; periods = !periods

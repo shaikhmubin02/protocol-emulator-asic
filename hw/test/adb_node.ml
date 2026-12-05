@@ -3,32 +3,38 @@
    firmware.
    - Table 8-1: one open-collector line, pulled up; the computer and the devices pull it low.
    - p. 319, Table 8-14: a bit is a cell of 100 us (the computer's to +-3%, a device's to +-30%)
-     that starts with a falling edge; a 0 is low for 65 us, a 1 for 35 us (each +-5%). Attention is
+     that starts with a falling edge; a 0 is low for 65 us, a 1 for 35 us ("65% of bit-cell time
+     +-5%": I take +-5% of the low time, the stricter reading). Attention is
      low for 800 us (+-3%), Sync high for 65 us (+-3%, the computer's); the first command bit
      "follows immediately after the falling edge of the Sync signal" (p. 317). The computer's stop
      bit is low for 70 us (+-3%). From a stop bit to the start bit of a data packet: 140 to 260 us.
    - p. 313: a command is Attention, Sync, one command byte, one stop bit; a data packet a start
-     bit (a 1), 2 to 8 bytes and a stop bit (a 0). Figure 8-13 draws the command byte most
-     significant bit first: the 4-bit address, the 2-bit command (Talk 11, Listen 10, Flush 01),
-     the 2-bit register; SendReset is 0000 in bits 3 to 0.
+     bit, 2 to 8 bytes and a stop bit; p. 319: a stop bit is a 0. The Guide does not give the
+     start bit's value; I take it to be a 1 (Figure 8-13 draws it with a short low, but the figure
+     is not to scale: it draws the stop bit, a 0, the same way). Figure 8-13 draws the command
+     byte most significant bit first: the 4-bit address, the 2-bit command (Talk 11, Listen 10,
+     Flush 01), the 2-bit register (Table 8-13); SendReset is 0000 in bits 3 to 0.
    - p. 316: to a Talk the addressed device answers with data, or not at all if it has none; to a
      Listen the computer sends the data packet.
    - p. 318: a device that needs service holds the line low during the stop bit of any command,
-     lengthening it by 140 us or more (300 us nominal, Table 8-14), until a Talk to it serves it.
+     lengthening it by 140 us or more, until a Talk to it serves it. These devices hold it 300
+     us more, the nominal time of Table 8-14 (and Technote HW01); p. 325 says 140 to 260 us.
    - p. 317, 320: the line low for 3.0 ms or more is a Global Reset.
    - Register 3 (Table 8-15): bit 14 exceptional event (1 if not used), bit 13 Service Request
      enable, bits 11 to 8 the address, bits 7 to 0 the handler ID. A Listen to register 3 with a
      handler ID other than the reserved $00, $FD, $FE, $FF sets the address, the enable bit and the
-     handler; with $00 only the address and the enable bit. Default addresses: keyboards 2, mice 3
-     (Technote HW01).
+     handler; with $00 only the address and the enable bit; with $FE only the address (Table 8-17
+     says: if no collision was detected, and here there is none). Default addresses: keyboards 2,
+     mice 3 (Technote HW01).
    - Keyboard register 0 (Table 8-7): two key transitions, bit 15 and bit 7 the key up flags (0 =
      down), bits 14 to 8 and 6 to 0 the key codes. Mouse register 0 (Table 8-4): bit 15 the button
      (0 = down), bits 14 to 8 the Y move, bit 7 always 1, bits 6 to 0 the X move.
    The devices check what the computer drives against the computer's column of Table 8-14, and
    that it lets go of the line while a device sends. Their own times: an answer 200 us after the
    stop bit, cells of 100 us, service requests 300 us long. My choices where the Guide gives
-   none: Service Requests enabled at power-on, and no address resolution (a Talk to register 3
-   gives the real address). *)
+   none: Service Requests enabled at power-on; no address resolution (a Talk to register 3 gives
+   the real address); a data packet from the computer is over when no cell starts within 150 us
+   of the last one, longer than the 103 us a computer's cell may last. *)
 open! Core
 
 type kind =
@@ -201,7 +207,9 @@ let listen t c bits =
       t.listened <- (d.address, bytes) :: t.listened;
       match reg, bytes with
       | 3, [ hi; lo ] ->
-        if lo <> 0xFD && lo <> 0xFE && lo <> 0xFF
+        if lo = 0xFE
+        then d.address <- hi land 0x0F
+        else if lo <> 0xFD && lo <> 0xFF
         then (
           d.address <- hi land 0x0F;
           d.srq_enabled <- hi land 0x20 <> 0;

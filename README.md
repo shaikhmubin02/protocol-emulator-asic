@@ -54,9 +54,10 @@ engines that a host written from the USB 2.0 specification enumerates and reads 
 firmware, the host also runs an SD card, an nRF24L01+ radio and an SX1276 LoRa radio through the
 SPI controller. From `next.md` so far: a Morse code keyer with a sidetone, the packets a Qi
 wireless power receiver sends (on the S/PDIF fabric configuration, unchanged), an AVR XMEGA
-PDI programmer, ARM ITM trace over SWO with local timestamps from the chip's cycle counter, and the
-computer's side of the Commodore serial bus (IEC). `docs/post-freeze/results.md` has each one next to
-the prediction I wrote before trying it, what went wrong on the way, and the decoder limits found.
+PDI programmer, ARM ITM trace over SWO with local timestamps from the chip's cycle counter, the
+computer's side of the Commodore serial bus (IEC), an SDI-12 data recorder, TDM audio, and the host
+side of the Apple Desktop Bus. `docs/post-freeze/results.md` has each one next to the prediction I
+wrote before trying it, what went wrong on the way, and the decoder limits found.
 
 Engines can be debugged on the chip over the host port: breakpoints, single cycle steps, and
 reading or changing registers while stopped. A breakpoint on one engine can stop the others in
@@ -105,8 +106,8 @@ separately in OCaml, and most of the testing compares the two:
   I2C, 1-Wire, WS2812, USB, and after the freeze CAN, MIDI, DMX512, LIN, JTAG, SWD, NEC, RC-5,
   S/PDIF, Wiegand, PS/2, Modbus, CEC, DALI, I2S, MDIO, the USB keyboard's whole enumeration,
   the SD card, nRF24L01+ and SX1276 that the host runs through the SPI controller, Morse, Qi,
-  AVR PDI, ARM ITM trace and the Commodore serial bus). All 92 decoded fields agree with what the
-  tests sent and received.
+  AVR PDI, ARM ITM trace, the Commodore serial bus, SDI-12 and TDM audio). All 96 decoded fields
+  agree with what the tests sent and received.
 - cocotb tests in `test/` that drive the chip only through its pins, as the board will. They
   also run on the signed-off netlist with the delays its sign-off timing analysis computed
   (`scripts/timing_sim/`): all pass at 50 MHz at the typical and fast corners.

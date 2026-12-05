@@ -6,17 +6,28 @@
 ; 0 is low for 65 us and high for 35, a 1 low for 35 and high for 65. A command is an Attention
 ; signal (low 800 us), a Sync (high 65 us), the command byte (address, command, register; most
 ; significant bit first, as Figure 8-13 draws it) and a stop bit (low 70 us from the host). A data
-; packet, from the host after a Listen or from the device after a Talk, is a start bit (a 1), 2 to
-; 8 bytes and a stop bit (a 0), 140 to 260 us after the command's stop bit. A device that wants
+; packet, from the host after a Listen or from the device after a Talk, is a start bit, 2 to 8
+; bytes and a stop bit (a 0), 140 to 260 us after the command's stop bit. The Guide does not give
+; the start bit's value; the program sends and expects a 1. A device that wants
 ; service holds the line low past the end of a stop bit (140 us or more). A global reset is the
 ; line low for 3 ms or more.
 ;
-; The program sends with the nominal times, in units of 5 us that the host gives, its data packet
-; 200 us after the command, and leaves the line free for 200 us after each transaction: a packet's
-; stop bit has no falling edge after it, and the Guide says a transaction is over when the line
-; stays high beyond the longest bit cell. It reads a bit as a 1 if the line was low for less than
-; 50 us; a packet ends when no bit cell starts for 300 us, and a Talk that nothing answers within
-; 300 us of the stop bit gets no answer.
+; The program sends with the nominal times, in units of 5 us that the host gives. 10 us after the
+; command's stop bit it looks for a service request; its data packet for a Listen starts 200 us
+; after that, 210 us after the stop bit (after a service request: 200 us after the device lets
+; go). A packet's stop bit has no falling edge after it, so a
+; receiver can only tell that the packet is over when the line stays high longer than a bit cell:
+; the program leaves the line free for 200 us after every transaction. It reads a bit as a 1 if
+; the line was low for less than 50 us; a packet ends when no bit cell starts for 300 us, and a
+; Talk that nothing answers within 310 us of the stop bit (or of the end of a service request)
+; gets no answer. The global reset is
+; 3.1 ms, a little over the Guide's 3.0 ms.
+;
+; Limits: a service request is looked for after a command's stop bit only (the Guide allows one
+; on any transaction; on the stop bit of a device's Talk answer it reads as a bad packet), and
+; the program waits for the device that holds the line low to let go, for as long as it takes.
+; The data words of a Listen must be in the inbox as the packet goes out: one that comes late
+; shortens the bit cell that follows.
 ;
 ; Pin: p0 (uio[0]) the ADB line, open drain.
 ; Host: first 5 us in cycles (250 at 50 MHz). Then:
@@ -160,8 +171,8 @@ bad:  csrwi tmo, 0
 
 rst:  csrr r5, time_lo
       pin  p0, clr
-      ldi  r4, 0x58
-      ldih r4, 0x02        ; 600 units: 3 ms
+      ldi  r4, 0x6C
+      ldih r4, 0x02        ; 620 units: 3.1 ms
       call more
       pin  p0, hiz
       jmp  done

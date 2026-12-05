@@ -2,8 +2,8 @@
    Standard for Microprocessor-Based Sensors", version 1.4 (SDI-12 Support Group, February 2023),
    not from the firmware.
    - 3.1: one data line, negative logic: marking (binary 1) is the low voltage, spacing (binary 0)
-     the high one. Here the line is its voltage: 0 is marking, 1 spacing. Nobody driving it
-     leaves it marking.
+     the high one. Here the line is its voltage: 0 is marking, 1 spacing. 3.1.2: each sensor has
+     a resistance to ground on the line, so a line nobody drives is marking.
    - 4.1: 1200 baud; 1 start bit, 7 data bits least significant first, even parity, 1 stop bit.
    - 4.0, 7.0: a break is spacing for at least 12 ms; a sensor does not take spacing shorter than
      6.5 ms for a break and always takes one longer than 12 ms; after a break it must see 8.33 ms
@@ -26,9 +26,10 @@
    (less the 0.40 ms tolerance) before the command; each character's frame and parity, read in the
    middle of each 1200-baud bit; at most 1.66 ms between characters; the line let go within 7.5 ms
    (+0.40 ms) of the command's end; no command after 87 ms of marking without a break (but a D0
-   after a service request). Its own times: it drives marking 2 ms after the command and starts
-   its response 10.4 ms after it; one bit time of marking between its characters; a service
-   request [ready_after] ms after an M response. *)
+   within 87 ms of a service request). Its own times: it drives marking 2 ms after the command and
+   starts its response 10.4 ms after it; one bit time of marking between its characters; after an
+   M response, [ready_after] ms later it drives marking, and 8.4 ms after that it starts the
+   service request. *)
 open! Core
 
 let crc chars =
@@ -57,6 +58,9 @@ type t =
   ; mutable after_break : int option (* a break ended here, and no command since *)
   ; mutable quiet_since : int (* the end of the last character or break on the line *)
   ; mutable service_sent : int option (* a service request ended here *)
+  ; mutable quiet_before : (float * bool) option (* the current command: ms of marking before it
+                                                     with no break, and whether a service request
+                                                     ended within 87 ms of it *)
   ; mutable rx : (int * int) option (* a character being read: its start edge, the next bit *)
   ; mutable bits : int list (* newest first *)
   ; mutable command : int list (* newest first *)
@@ -88,6 +92,7 @@ let create ?(value = "+3.14") ?(ready_after = 20.) ~bit ~ms address =
   ; after_break = None
   ; quiet_since = 0
   ; service_sent = None
+  ; quiet_before = None
   ; rx = None
   ; bits = []
   ; command = []
@@ -158,9 +163,12 @@ let character t c ~start ch =
        t.markings <- m :: t.markings;
        if Float.(m < 8.33 - 0.40) then err t c "less than 8.33 ms of marking after the break"
      | None ->
-       let after_service = Option.value_map t.service_sent ~default:false ~f:(fun s -> let since = start - s in Float.(ms t since <= 87.)) in
-       if Float.(quiet > 87.) && not after_service
-       then err t c "a command after more than 87 ms of marking, with no break");
+       let after_service =
+         Option.value_map t.service_sent ~default:false ~f:(fun s ->
+           let since = start - s in
+           Float.(ms t since <= 87.))
+       in
+       t.quiet_before <- Some (quiet, after_service));
     t.after_break <- None)
   else (
     let gap = ms t (start - t.quiet_since) in
@@ -176,6 +184,12 @@ let character t c ~start ch =
       t.command <- [];
       t.commands <- cmd :: t.commands;
       t.command_end <- Some t.quiet_since;
+      (* after 87 ms of marking a command needs a break, but a D0 within 87 ms of a service request *)
+      Option.iter t.quiet_before ~f:(fun (quiet, after_service) ->
+        let d0 = String.equal (String.drop_prefix cmd 1) "D0!" in
+        if Float.(quiet > 87.) && not (after_service && d0)
+        then err t c "a command after more than 87 ms of marking, with no break");
+      t.quiet_before <- None;
       match response t cmd with
       | Some r ->
         send t ~first:(after t t.quiet_since 10.4) r;

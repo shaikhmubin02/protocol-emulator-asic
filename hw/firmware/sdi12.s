@@ -8,9 +8,12 @@
 ; - A break: spacing for 15 bit times (12.5 ms; the standard asks 12 ms or more), then marking
 ;   for 12 bit times (10 ms; a sensor needs 8.33 ms) before the command.
 ; - A command's characters go back to back. When the stop bit of its last character has gone out,
-;   the program lets go of the line (the standard allows 7.5 ms) and reads the response: its
-;   first character must come within 30 bit times (25 ms: the sensor starts within 15 ms), each
-;   next one within 20 (the standard allows 1.66 ms between characters), up to the line feed;
+;   the program lets go of the line (the standard allows 7.5 ms) and reads the response. The bit
+;   engine hands over a character in the middle of its stop bit, 9.5 bit times after its start
+;   bit, so: the first character within 30 bit times, its start bit within about 20.5 (17.1 ms:
+;   a sensor starts within 15 ms, and a recorder waits at least 16.67 ms); each next one within
+;   20 bit times of the one before (a sensor may leave 1.66 ms between characters, so a character
+;   ends at most about 12 bit times after the one before); up to the line feed;
 ;   then 11 more bit times (9.2 ms) before it drives the line again, as a sensor may hold it for
 ;   7.5 ms after its last character.
 ; - The host does what the standard leaves to the recorder: the retries, and the break before a
