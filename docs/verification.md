@@ -145,10 +145,10 @@ file, for example a baud rate.
 ## 5. Decoders I did not write
 
 **Claim.** The stock sigrok decoders, written by other people, read the chip's pins the same way
-my tests do: 98 of 98 recorded fields agree. 26 are for the protocols the chip was designed for, 57
+my tests do: 103 of 103 recorded fields agree. 26 are for the protocols the chip was designed for, 62
 for those added after the freeze, including every handshake and data packet of the USB keyboard's
-enumeration (20 of the 57 are for Morse code, Qi, AVR PDI, ARM ITM, the Commodore serial bus,
-SDI-12, TDM audio and the Wii Nunchuk, from `next.md`), and 15 for the SD card, nRF24L01+ and SX1276 that the host
+enumeration (25 of the 62 are for Morse code, Qi, AVR PDI, ARM ITM, the Commodore serial bus,
+SDI-12, TDM audio, the Wii Nunchuk and STM8 SWIM, from `next.md`), and 15 for the SD card, nRF24L01+ and SX1276 that the host
 runs through `spi_master.s`.
 
 **Why to believe it.** The tests record the RTL's pads and write what they sent and saw.
@@ -158,7 +158,7 @@ independent readings of the specification.
 **What it found.** My SPI test target changed MISO on the falling edge in every mode, which in
 modes 1 and 2 is the sampling edge. The chip read 5a, sigrok read b4. The chip was right and my
 target model was wrong. In the other direction, each time my model and the chip agreed and the
-decoder did not, the specification settled it: eleven decoder limits, listed with the workaround for
+decoder did not, the specification settled it: twelve decoder limits, listed with the workaround for
 each in `docs/post-freeze/results.md`. One of them is a crash: the AVR PDI decoder stops at a
 BREAK, so the BREAKs of that test are checked by my device model only.
 
@@ -314,7 +314,7 @@ proof.
 | 2. Induction proofs, with broken copies | pin ownership, mailbox bounds, cycle counts for any program, same-cycle stop | exact finish of baud and capture waits | `bash scripts/prove.sh` |
 | 3. SAT proofs | the ALU and each fabric configuration against its rule | whether the rule is the right line coding | `cd hw && dune build @runtest` |
 | 4. Models of the other end | firmware errors at the pins, timing limits | my own misreading of a specification | `cd hw && dune build @runtest` |
-| 5. sigrok decoders | disagreement with an outside reading (98 of 98 agree) | edge placement; protocols with no decoder | `bash scripts/sigrok_check.sh` |
+| 5. sigrok decoders | disagreement with an outside reading (103 of 103 agree) | edge placement; protocols with no decoder | `bash scripts/sigrok_check.sh` |
 | 6. cocotb, RTL and netlist, with the sign-off delays | host port and pins, the netlist, delays on the paths the tests use | paths the tests do not use (static timing covers them) | `cd test && make`; `bash scripts/timing_sim/run.sh` |
 | 7. RTL vs netlist | a netlist that differs: 7,059 of 7,203 points proved, 80.1 million cycles equal | the 144 points at the mailbox FIFO heads and in the host's read data are tested, not proved | `bash scripts/equiv/run.sh` |
 | 8. Linux software | protocols as real software uses them | hardware, real pads and hosts | `sudo bash sim/demo_usb.sh` |

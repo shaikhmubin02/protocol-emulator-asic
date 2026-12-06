@@ -372,8 +372,9 @@ let%expect_test "the SWIM target model, driven by a host written in the test" =
 
 (* swim.s, used by a host that follows the program's host note: one command at a time, each
    with its words, waiting for its replies. SWIM on uio[0] (open drain), NRST on uio[1]. *)
-let swim_run ?(early = false) ?(entry_delay = 2500) ?(nack_once = []) ~clk_ns steps =
+let swim_run ?record ?(early = false) ?(entry_delay = 2500) ?(nack_once = []) ~clk_ns steps =
   let ls = Lockstep.create (Post_util.load "swim.s") in
+  Option.iter record ~f:(fun name -> Lockstep.record ls ~ns_per_cycle:20. name);
   let m = Swim_node.create ~early ~entry_delay ~clk_ns () in
   m.nack_once <- nack_once;
   List.iteri [ 0x80; 0x81; 0x82; 0x83; 0x84; 0x85; 0x86; 0x87 ] ~f:(fun i v ->
@@ -407,7 +408,39 @@ let swim_run ?(early = false) ?(entry_delay = 2500) ?(nack_once = []) ~clk_ns st
       incr cycle
     done;
     replies := Queue.to_list got :: !replies);
-  m, List.rev !replies
+  (* a recording goes on for 100 us of idle line, as a capture would, so that a decoder sees the
+     last acknowledge end *)
+  if Option.is_some record && Option.is_some Pad_vcd.dir
+  then
+    for _ = 1 to 5000 do
+      ignore (Lockstep.step ls { Model.Pads.zero with uio_in = !line lor 2 } : int option * bool);
+      let host_low = Lockstep.uio_oe ls land 1 = 1 && Lockstep.uio_out ls land 1 = 0 in
+      line := Swim_node.step m ~cycle:!cycle ~host_low;
+      incr cycle
+    done;
+  let replies = List.rev !replies in
+  (* for the sigrok check: the commands (SRST 0, ROTF 1, WOTF 2), byte counts, addresses and data
+     the host was given, and the bytes it read (each reply word but the last, which is the status) *)
+  let commands =
+    List.filter_map steps ~f:(fun (words, _) ->
+      match words with
+      | w :: rest when w lsr 12 >= 4 -> Some ((w lsr 12) - 4, w land 0xFF, rest)
+      | _ -> None)
+  in
+  Lockstep.note ls "commands" (List.map commands ~f:(fun (c, _, _) -> c));
+  Lockstep.note ls "counts" (List.filter_map commands ~f:(fun (c, n, _) -> Option.some_if (c > 0) n));
+  Lockstep.note ls "addresses" (List.concat_map commands ~f:(fun (c, _, rest) -> if c > 0 then List.take rest 3 else []));
+  Lockstep.note ls "writes" (List.concat_map commands ~f:(fun (c, _, rest) -> if c = 2 then List.drop rest 3 else []));
+  Lockstep.note
+    ls
+    "reads"
+    (List.concat
+       (List.map2_exn steps replies ~f:(fun (words, _) r ->
+          match words with
+          | w :: _ when w lsr 12 = 5 ->
+            List.map (Option.value (List.drop_last r) ~default:[]) ~f:(fun v -> v land 0xFF)
+          | _ -> [])));
+  m, replies
 ;;
 
 let swim_session =
@@ -432,8 +465,8 @@ let swim_session =
   ]
 ;;
 
-let swim_report ?early ?entry_delay ?nack_once ~clk_ns () =
-  let m, replies = swim_run ?early ?entry_delay ?nack_once ~clk_ns swim_session in
+let swim_report ?record ?early ?entry_delay ?nack_once ~clk_ns () =
+  let m, replies = swim_run ?record ?early ?entry_delay ?nack_once ~clk_ns swim_session in
   let hex l = String.concat ~sep:" " (List.map l ~f:(sprintf "%04x")) in
   let ns (lo, hi) = sprintf "%d to %d ns" (lo * 20) (hi * 20) in
   printf "SWIM clock %.1f ns%s%s: entry %s
@@ -463,7 +496,8 @@ let swim_report ?early ?entry_delay ?nack_once ~clk_ns () =
 let%expect_test "swim.s, written from isa.md, info.md and ST's SWIM documents alone, against an STM8 written from UM0470, with its timing limits" =
   (* UM0470's two SWIM clocks: 8 MHz (HSI/2) and the pin table's 10 MHz *)
   swim_report ~clk_ns:125. ();
-  swim_report ~clk_ns:100. ();
+  (* recorded for the sigrok check: see scripts/sigrok_check.py for why at this clock *)
+  swim_report ~record:"swim" ~clk_ns:100. ();
   (* a factory-trimmed HSI is good to +-5% (DS7147): 8 MHz 5% fast and 5% slow *)
   swim_report ~clk_ns:119.0 ();
   swim_report ~clk_ns:131.6 ();

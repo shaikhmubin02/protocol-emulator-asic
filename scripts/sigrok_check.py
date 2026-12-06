@@ -289,6 +289,21 @@ def itm(line, key):
     return [int(m.group(1))] if m and key == "timestamps" else []
 
 
+
+SWIM_COMMANDS = {"system reset": 0, "read on-the-fly": 1, "write on-the-fly": 2}
+
+
+def swim(line, key):
+    # the commands by name, "byte count 0x04", "address 0x000100", and each data byte as "0x11"
+    if key == "commands":
+        return [SWIM_COMMANDS[line]] if line in SWIM_COMMANDS else []
+    m = re.match(r"(?:byte count |address )?0x([0-9a-f]+)$", line)
+    if not m:
+        return []
+    v = int(m.group(1), 16)
+    return [v >> 16, (v >> 8) & 0xFF, v & 0xFF] if key == "addresses" else [v]
+
+
 def wiegand_bits(line):
     # "26 bits 10011...": the bits of a message, first sent first
     m = re.match(r"\d+ bits ([01]+)$", line)
@@ -487,6 +502,20 @@ CASES = {
     # SWO at 2 Mbaud: the UART decoder, and the ITM decoder on top of it
     "itm": (["uart:rx=uo0:baudrate=2000000", "arm_itm"],
             [(k, "arm_itm=software:timestamp", lambda l, k=k: itm(l, k)) for k in ("text", "values", "timestamps")]),
+    # after the next.md protocols: STM8 SWIM, the chip as the host (test_next3.ml), at low and
+    # high speed. The decoder reads the line itself, the host's bits and the target's together,
+    # and passes on only bytes that were acknowledged. It measures every bit against the last
+    # start bit it saw and ignores a bit more than two samples longer, so the host's bits and the
+    # target's must be the same length to within two samples. The program's bits are those of a
+    # 10 MHz SWIM clock, and UM0470 leaves matching the target's clock to "an advanced debug
+    # host". So the recording is of the target at 10 MHz; at 8 MHz, where its bits are a quarter
+    # longer, the decoder read the target's bytes at low speed right but at high speed wrong (my
+    # target model reads the host's bits by counting low samples, as UM0470 describes, and the
+    # test passes at both clocks)
+    "swim": (["swim:swim=uio0"],
+             [(k, sel, lambda l, k=k: swim(l, k))
+              for k, sel in (("commands", "swim=cmd"), ("counts", "swim=bytes"), ("addresses", "swim=address"),
+                             ("writes", "swim=data-write"), ("reads", "swim=data-read"))]),
 }
 
 
@@ -510,6 +539,12 @@ def downsample(vcd):
 START_AT_FIRST_EDGE = {"spdif": "uo0"}
 
 
+# The stock SWIM decoder reads the sample rate in its start(), before sigrok-cli has given it one
+# from a VCD file (an AttributeError in libsigrokdecode 0.5.3). A sigrok session file carries the
+# rate from the start, so its recording is converted to one first.
+VIA_SR = {"swim"}
+
+
 def first_edge(vcd, channel):
     ident, t, seen_start = None, 0, False
     for line in vcd.read_text().splitlines():
@@ -529,6 +564,10 @@ def decode(vcd, stack, selector, name=None):
     if name in START_AT_FIRST_EDGE:
         opts += f":skip={first_edge(vcd, START_AT_FIRST_EDGE[name])}"
     cmd = ["sigrok-cli", "-I", opts, "-i", str(vcd), "-P", ",".join(stack), "-A", selector]
+    if name in VIA_SR:
+        sr = vcd.with_suffix(".sr")
+        subprocess.run(["sigrok-cli", "-I", opts, "-i", str(vcd), "-o", str(sr)], capture_output=True, check=True)
+        cmd = ["sigrok-cli", "-i", str(sr), "-P", ",".join(stack), "-A", selector]
     out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
     return [l.split(": ", 1)[1] for l in out.splitlines() if ": " in l]
 
