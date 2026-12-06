@@ -516,6 +516,10 @@ CASES = {
              [(k, sel, lambda l, k=k: swim(l, k))
               for k, sel in (("commands", "swim=cmd"), ("counts", "swim=bytes"), ("addresses", "swim=address"),
                              ("writes", "swim=data-write"), ("reads", "swim=data-read"))]),
+    # SBUS from the chip as a receiver's output (test_next6.ml): there is no SBUS decoder in this
+    # release, but the UART decoder reads its bytes: 100000 baud, even parity, inverted. Its
+    # stop-bit option goes up to 1.5, so it checks the first of the two stop bits only
+    "sbus": (["uart:rx=uo0:baudrate=100000:parity=even:invert_rx=yes"], [("bytes", "uart=rx-data", last_hex)]),
 }
 
 
