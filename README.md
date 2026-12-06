@@ -58,9 +58,12 @@ PDI programmer, ARM ITM trace over SWO with local timestamps from the chip's cyc
 computer's side of the Commodore serial bus (IEC), an SDI-12 data recorder, TDM audio, the host
 side of the Apple Desktop Bus, a Wii Nunchuk (the I2C target unchanged), and a reader for SSI
 absolute encoders, whose program was written from the documents alone as a trial run of the blind
-round. Three more were written the same way: an STM8 SWIM programmer, a node for the SAE J1850 VPW
-vehicle bus and a KNX TP1 node for building automation. `docs/post-freeze/results.md` has each one next to the prediction I
-wrote before trying it, what went wrong on the way, and the decoder limits found.
+round. Nine more were written the same way: an STM8 SWIM programmer, a node for the SAE J1850 VPW
+vehicle bus, a KNX TP1 node for building automation, a Sony SIRC infrared remote control, the SBUS
+output of a radio control receiver, an XY2-100 galvo scanner controller, the console's side of the
+N64 and GameCube controller link, a digital caliper's clock-and-data output, and a MIPI RFFE
+controller. `docs/post-freeze/results.md` has each one next to the prediction I wrote before
+trying it, what went wrong on the way, and the decoder limits found.
 
 Engines can be debugged on the chip over the host port: breakpoints, single cycle steps, and
 reading or changing registers while stopped. A breakpoint on one engine can stop the others in
