@@ -520,6 +520,10 @@ CASES = {
     # release, but the UART decoder reads its bytes: 100000 baud, even parity, inverted. Its
     # stop-bit option goes up to 1.5, so it checks the first of the two stop bits only
     "sbus": (["uart:rx=uo0:baudrate=100000:parity=even:invert_rx=yes"], [("bytes", "uart=rx-data", last_hex)]),
+    # the Dreamcast Maple bus (test_next10.ml): every byte of every frame, the chip's as the host and
+    # the controller model's, read from the two lines by the maple_bus decoder
+    "maple": (["maple_bus:sdcka=uio0:sdckb=uio1"],
+              [("bytes", "maple_bus=size:source:dest:command:data:checksum", last_hex)]),
 }
 
 
