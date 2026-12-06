@@ -304,6 +304,13 @@ def swim(line, key):
     return [v >> 16, (v >> 8) & 0xFF, v & 0xFF] if key == "addresses" else [v]
 
 
+def miller_bits(line):
+    # one frame a line, "0011 0010 0" for REQA: the start of communication as a 0, the frame's
+    # bits, and the end of communication's 0
+    s = line.replace(" ", "")
+    return [int(c) for c in s[1:-1]]
+
+
 def wiegand_bits(line):
     # "26 bits 10011...": the bits of a message, first sent first
     m = re.match(r"\d+ bits ([01]+)$", line)
@@ -524,6 +531,9 @@ CASES = {
     # the controller model's, read from the two lines by the maple_bus decoder
     "maple": (["maple_bus:sdcka=uio0:sdckb=uio1"],
               [("bytes", "maple_bus=size:source:dest:command:data:checksum", last_hex)]),
+    # ISO 14443-A reader-to-card frames (test_next11.ml): the modified Miller decoder at fc/128
+    # (105937.5 bit/s) reads every bit of every frame from the envelope
+    "miller": (["miller:data=uo0:baudrate=105938"], [("bits", "miller=bitstring", miller_bits)]),
 }
 
 

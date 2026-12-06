@@ -58,12 +58,12 @@ PDI programmer, ARM ITM trace over SWO with local timestamps from the chip's cyc
 computer's side of the Commodore serial bus (IEC), an SDI-12 data recorder, TDM audio, the host
 side of the Apple Desktop Bus, a Wii Nunchuk (the I2C target unchanged), and a reader for SSI
 absolute encoders, whose program was written from the documents alone as a trial run of the blind
-round. Eleven more were written the same way: an STM8 SWIM programmer, a node for the SAE J1850 VPW
+round. Twelve more were written the same way: an STM8 SWIM programmer, a node for the SAE J1850 VPW
 vehicle bus, a KNX TP1 node for building automation, a Sony SIRC infrared remote control, the SBUS
 output of a radio control receiver, an XY2-100 galvo scanner controller, the console's side of the
 N64 and GameCube controller link, a digital caliper's clock-and-data output, a MIPI RFFE
-controller, the flight controller's side of bidirectional DShot, and the Dreamcast's side of its
-Maple bus. `docs/post-freeze/results.md` has each one next to the prediction I wrote before
+controller, the flight controller's side of bidirectional DShot, the Dreamcast's side of its
+Maple bus, and an ISO 14443-A reader's frames to a contactless card. `docs/post-freeze/results.md` has each one next to the prediction I wrote before
 trying it, what went wrong on the way, and the decoder limits found.
 
 Engines can be debugged on the chip over the host port: breakpoints, single cycle steps, and
@@ -114,7 +114,7 @@ separately in OCaml, and most of the testing compares the two:
   S/PDIF, Wiegand, PS/2, Modbus, CEC, DALI, I2S, MDIO, the USB keyboard's whole enumeration,
   the SD card, nRF24L01+ and SX1276 that the host runs through the SPI controller, Morse, Qi,
   AVR PDI, ARM ITM trace, the Commodore serial bus, SDI-12, TDM audio, the Wii Nunchuk, STM8
-  SWIM, SBUS and the Maple bus). All 105 decoded fields
+  SWIM, SBUS, the Maple bus and ISO 14443-A). All 106 decoded fields
   agree with what the tests sent and received.
 - cocotb tests in `test/` that drive the chip only through its pins, as the board will. They
   also run on the signed-off netlist with the delays its sign-off timing analysis computed

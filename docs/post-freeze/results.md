@@ -8,7 +8,7 @@ fabric configuration in `hw/post`. I keep this page up to date as I go, failures
 
 How each one is checked:
 - the firmware runs on the engine RTL in lockstep with the reference model, cycle by cycle
-  (`hw/test/test_post.ml`, `test_post2.ml`, `test_usb.ml`, `test_planned.ml`, `test_next.ml` to `test_next10.ml`), against a model of the other end that I wrote from the protocol's
+  (`hw/test/test_post.ml`, `test_post2.ml`, `test_usb.ml`, `test_planned.ml`, `test_next.ml` to `test_next11.ml`), against a model of the other end that I wrote from the protocol's
   specification (`hw/test/*_node.ml`);
 - where the pair makes sense, two engines run the two ends against each other;
 - where a stock sigrok decoder exists, the recorded pins are decoded by it and compared with
@@ -71,9 +71,10 @@ How each one is checked:
 | MIPI RFFE, the chip as the controller | fits, at a slow clock only | works, from a program written the same way from RFFE device data sheets (Infineon, TI, Skyworks, SG Micro, onsemi) and other public documents (the specification is for MIPI members): SCLK at 5 MHz, the command sequences of RFFE 1.x (Register 0 Write, Register Write and Read, Extended Register Write and Read up to 16 bytes, and the Long ones), odd parity sent and checked, and the bus park handovers. Against a device written from the same documents, with the identity registers of Skyworks' SKY13491-21: 17 sequences, including reads of its product, maker and USID registers, a 16-byte extended write and read, a broadcast write, a read for a device that is not there (read back as a no-response frame with a parity error) and a rejected command, every reply right, with the device driving its bits 20 and 40 ns after the clock edge (Infineon's BGS16MN14 allows at most 10.25 ns at full speed and 22 ns at half speed: 20 ns is inside its half-speed limit, 40 ns beyond it on purpose). 5 MHz is about a fifth of RFFE's 26 MHz | 183 | none in sigrok 0.7.2 |
 | Bidirectional DShot, the chip as the flight controller | uncertain: decoding the reply needs a table that may not fit in 256 words | works, from a program written the same way from Betaflight's, ArduPilot's, PX4's and NuttX's documentation and the Bluejay and AM32 ESC projects (DShot has no formal standard): frames sent inverted with the complemented checksum, a 1 low for 3/4 of the bit and a 0 for 3/8, from a baud tick of an eighth of a bit so that every pulse is exact to the cycle; each reply read in the middle of its bits, re-aligned on every edge, the transition coding undone, the GCR code decoded in software and the checksum checked. Against an ESC written from the same documents, which reads each frame as AM32 does and encodes its reply as AM32 does: at DShot150, 300, 600 and 1200, with the ESC answering 20, 30 and 40 us after the frame (the sources give 30, 30 to 40, and 20 to 35), every frame and every reply right, motor periods from 37 us to stopped; an ESC that does not answer reported as no reply. The decoding fits | 231 | none in sigrok 0.7.2 |
 | Dreamcast Maple bus, the chip as the console | uncertain: about 25 cycles a bit, on two lines | works, from a program written the same way from public documents only: Sega's patent, the source of sigrok's decoder and community documentation (the session that gathered the quotes first also used Sega's internal documents, copied by third parties; I had it take them out before the writer started). The start and end patterns, the two lines taking turns as clock and data with 260 ns phases (39 cycles a bit), each 4-byte word reversed and the XOR checksum, and the reply passed to the host as it arrives. Against a controller written from the same documents: no answer before a device info request, then device info (28 words), polls of the buttons, triggers and sticks, a function code it does not have, a command it does not know and a frame for an empty port, every word and status right, with the controller answering after 56 and 159 us (the two delays a builder measured) and with 250 and 500 ns phases. Limits: while a reply comes in, the host has to read each pair of words within about 20 us of its push; and the phases are 260 ns, slower than the about 160 ns the wiki gives for a real console (it gives no maximum) | 244 | agrees on every byte of every frame, the chip's and the controller's, read by the maple_bus decoder |
+| ISO 14443-A reader-to-card frames, modified Miller coding (digital side), the chip as the reader | fits | works, from a program written the same way from free documents only: ECMA-340 (its 106 kbit/s layer is type A's), TI's TRF7970A data sheet, which reproduces the ISO sequences, NXP's and ST's reader data sheets, and the Proxmark3 and libnfc sources (ISO/IEC 14443 itself is not free, which is why I had put this one off). The envelope timed to the cycle: 472 cycles a bit (128/fc is 471.98), pauses of 2.50 us (ECMA-340: 2.0 to 3.0), the X, Y and Z sequences with the start and end rules, odd parity, the CRC_A computed on the chip, short frames and anticollision frames split inside a byte, 5.2 ms after the field comes on and 7000/fc between frame starts. Against a card's receiver written from the same documents: REQA, WUPA, the anticollision request, one split inside a byte, SELECT with its CRC, HLTA, and ECMA-340's two CRC examples, every bit right and every pause within 40 ns of its place | 166 | agrees on every bit of every frame, read by the miller decoder |
 
 SSI, SWIM, J1850, KNX, SIRC, SBUS, XY2-100, the N64 and GameCube link, the caliper output, RFFE,
-bidirectional DShot and the Maple bus were written by the route of the blind round's pilot
+bidirectional DShot, the Maple bus and ISO 14443-A frames were written by the route of the blind round's pilot
 ([blind-round.md](blind-round.md)): a fresh session given only `isa.md`, `info.md`, the
 assembler and quotes from the protocol's documents, gathered by another session; I wrote the model
 of the other end from the same quotes before reading the program, and the test from the session's
@@ -89,11 +90,17 @@ with its four versions. The N64 and GameCube link, the caliper and RFFE, again s
 about 17, 50 and 40 minutes; the caliper's test runs for about 9 minutes, and its first run was stopped
 by a mistake in my test (too short a pause between Format B bursts for my reader to see where one
 ended), not in the program. Bidirectional DShot and the Maple bus, both predicted as uncertain,
-took about 25 and 28 minutes. None of those eight sessions opened a file outside its folder; besides the
+took about 25 and 28 minutes. The ISO 14443-A coder took about 47 minutes, not counting about four
+and a half hours when the network was down: its first writing session stopped on a
+network error before it had written anything, and a new session wrote the program, which worked on
+its first version. My test was wrong twice before that: my host sent the next frame without
+leaving the card room to answer, as the host note asks, and my card model took a frame split
+inside a byte for an error. None of those nine sessions opened a file outside its folder; besides the
 assembler they ran text tools on their own files, including `ls` and `cut`, which their
 instructions did not list, and the SBUS session wrote the 15 repeated three-line blocks of its
 program (channels 2 to 16) with a shell loop; the DShot session also used `mv` once,
-to put a rewritten copy over its own program. For SWIM, J1850 and KNX the specification, the writing and my model and test took
+to put a rewritten copy over its own program, and the ISO 14443-A session ran a short `perl`
+calculation of the CRC_A, which wrote no file. For SWIM, J1850 and KNX the specification, the writing and my model and test took
 about an hour each (63 and 62 minutes for SWIM and KNX, under 55 for J1850). None of the three sessions opened a file outside its folder; besides the
 assembler they ran text tools on their own files, the J1850 and KNX ones also `which` and an
 empty `python3` call, and the KNX one tried once to write a file outside its folder, which was
@@ -114,7 +121,7 @@ counts take a larger share of each bit. The USB keyboard runs at the real 1.5 Mb
 48 MHz clock; only the waits between transfers are shorter than a real host's (a 20 us bus reset
 instead of 10 ms, which the device sees after 4 us; key polls 200 us apart instead of 10 ms).
 Of the protocols of `next.md`, PDI runs at its real 1 MHz clock, ITM at 2 Mbaud, TDM audio, the Wii Nunchuk
-(400 kHz), SSI (100 kHz to 1 MHz), SWIM, J1850 VPW, KNX TP1, SIRC, SBUS, XY2-100, the N64 and GameCube link, the caliper output (with shorter pauses between bursts), RFFE (at the program's 5 MHz), bidirectional DShot (DShot150 to 1200), the Maple bus (at the program's 260 ns phases, where a real console uses about 160 ns) and the Apple Desktop Bus at their real rates, the Commodore serial bus 10 times faster with the whole session again at the
+(400 kHz), SSI (100 kHz to 1 MHz), SWIM, J1850 VPW, KNX TP1, SIRC, SBUS, XY2-100, the N64 and GameCube link, the caliper output (with shorter pauses between bursts), RFFE (at the program's 5 MHz), bidirectional DShot (DShot150 to 1200), the Maple bus (at the program's 260 ns phases, where a real console uses about 160 ns), ISO 14443-A frames and the Apple Desktop Bus at their real rates, the Commodore serial bus 10 times faster with the whole session again at the
 real rate, SDI-12 100 times faster with an acknowledge at the real 1200 baud, Qi 50 times faster with one
 packet at the real 2 kHz, and Morse at the shortest tick the program allows and about the
 shortest dot, with one run at a real 800 Hz sidetone.
