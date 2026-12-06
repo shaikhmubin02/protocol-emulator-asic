@@ -10,19 +10,23 @@
 ; counts silence in units the host gives, 7 to a t3.5: half a character time, or 250 us above
 ; 19200 bit/s (t1.5 is then 3 units either way, 1.5 characters or 750 us). It counts from the
 ; middle of the last stop bit, where the bit engine hands over a character, so a frame ends half
-; a bit before the line has been silent for a whole t3.5. It does not drop a frame with a silence
-; longer than t1.5 inside it, as the specification says a receiver should; it takes such a frame
-; as one. A reply starts t3.5 or more after the end of the request.
+; a bit before the line has been silent for a whole t3.5. A silence longer than t1.5 between two
+; characters makes the frame incomplete, and the specification says to drop it: the capture unit
+; watches the RX pin for falling edges, and if no start bit has come t1.5 after a character
+; (counted the same way), a character before the frame's t3.5 is over spoils the frame, and every
+; character up to the next t3.5 of silence is dropped with it. A frame of fewer than four bytes is
+; dropped too. A reply starts t3.5 or more after the end of the request.
 ;
 ; Pins: p8 (uo[0]) TX to the RS-485 driver, p9 (uo[1]) driver enable (1 only while sending; the
 ; transceiver's receiver is off then, so the program does not hear itself), p19 (ui[3]) RX.
 ; Host: first the bit time (whole cycles, then the 1/256 fraction), the server address and the
 ; silence unit in cycles (65535 at most: 4800 bit/s or faster at 50 MHz). For a frame to this
 ; address or a broadcast (address 0) the program sends the bytes after the address as they come,
-; 0x100 | byte, CRC bytes left out, then 0x8000 | how many (| 0x4000 for a broadcast) if the CRC
-; and every character were right, or 0x2000 | how many if not (the host drops the bytes). After
-; 0x8000 without 0x4000 the host answers: the number of reply bytes from the function code on,
-; then those bytes (0: no reply). The program sends the address, them, and the CRC.
+; 0x100 | byte, CRC bytes left out, then 0x8000 | how many if the CRC and every character were
+; right, or 0x2000 | how many if not (the host drops the bytes), either with 0x4000 for a
+; broadcast. After 0x8000 without 0x4000 the host answers: the number of reply bytes from the
+; function code on, then those bytes (0: no reply). The program sends the address, them, and
+; the CRC.
 ;
 ; Registers: r7 the address, r5 the CRC, r3 bytes after the address | flags, r1/r2 the last two
 ; bytes (not passed on yet: they may be the CRC), r0/r4/r6 scratch. GROUP1 and GROUP2 (8 bits
@@ -45,10 +49,12 @@
       ldi  r0, 0x0a
       ldih r0, 0x09        ; txcfg: 11 bits, LSB first, pin 8, idle 1
       csrw txcfg, r0
+      csrwi capcfg, 0x33   ; capture falling edges on p19: a start bit
       ben  1
 
 frame: csrwi tmo, 0
       rx   r0              ; the first character: the address
+      csrr r4, cap         ; forget the edges so far
       call chr
       j    nz, skip
       ldi  r3, 0
@@ -62,16 +68,29 @@ mine: ldi  r5, 0xff
       ldih r5, 0xff
       call crc
       call unit
-next: ldi  r4, 7           ; t3.5 of silence ends the frame
+next: ldi  r4, 3           ; up to t1.5 of silence
 nw:   rx   r0
       j    nt, got
       djnz r4, nw
+      call edge            ; T = 0: the next character's start bit has come
+      ldi  r4, 4           ; t3.5 of silence ends the frame
+      j    nt, nw2
+late: rx   r0              ; more than t1.5 of silence: a character now spoils the frame
+      j    nt, bad
+      djnz r4, late
+      call edge
+      j    t, end
+      call spoil           ; a character started before t3.5: take it into the frame
+      jmp  next
+nw2:  rx   r0
+      j    nt, got
+      djnz r4, nw2
       jmp  end
-got:  call chr
+bad:  call spoil
+got:  csrr r4, cap         ; forget the edges so far
+      call chr
       j    z, gd
-      ldi  r4, 0
-      ldih r4, 0x20
-      or   r3, r4          ; a bad character: the frame will be dropped
+      call spoil           ; a bad character: the frame will be dropped
 gd:   mov  r6, r0
       call crc
       mov  r4, r3          ; pass on the byte from two places back
@@ -90,12 +109,19 @@ hold: mov  r2, r1
       jmp  next
 
 end:  csrwi tmo, 0
-      subi r3, 2           ; the CRC bytes do not count
+      mov  r4, r3
+      ldi  r0, 0xff
+      ldih r0, 0x0f
+      and  r4, r0          ; the characters after the address
+      cmpi r4, 3
+      j    nc, e0          ; at least a function code and the CRC
+      xor  r3, r4          ; too short: none was passed on
+      call spoil
+      jmp  drop
+e0:   subi r3, 2           ; the CRC bytes do not count
       tst  r5, r5
       j    z, e1
-      ldi  r4, 0
-      ldih r4, 0x20
-      or   r3, r4
+      call spoil
 e1:   tstb r3, 13
       j    nz, drop
       ldi  r4, 0
@@ -141,6 +167,18 @@ sk1:  rx   r0
       j    nt, sk
       djnz r4, sk1
       jmp  frame
+
+; edge: T = 0 if a falling edge has come on RX since the last read of CAP (and forget it), T = 1
+; if not; then TMO = the silence unit again. Uses r0, r6.
+edge: csrwi tmo, 1
+      wait event capture
+      jmp  unit
+
+; spoil: mark the frame to be dropped. Uses r4.
+spoil: ldi  r4, 0
+      ldih r4, 0x20
+      or   r3, r4
+      ret
 
 ; unit: TMO = the silence unit, from GROUP2:GROUP1. Uses r0, r6.
 unit: csrr r6, group2

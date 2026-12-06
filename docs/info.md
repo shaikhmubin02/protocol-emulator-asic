@@ -17,6 +17,10 @@ Each engine also has an 8-element LUT fabric for bit-level coding such as bit st
 and a CRC unit up to 32 bits. Those are for protocols like USB and Ethernet; UART, SPI, I2C, JTAG
 and the like don't need them.
 
+The signed-off layout (gds run 45669465134, `tt_submission/stats/metrics.csv`) is 1724.16 by
+710.64 um, 8 by 4 tiles, with 40,848 standard cells and four SRAM macros, one 256 by 16 program
+memory per engine.
+
 The chip runs at 50 MHz. Setup timing is signed off at that clock at the typical (1.2 V, 25 C)
 and fast corners, with 5.0 ns to spare at typical and 10.2 ns at fast. At the slow corner
 (1.08 V, 125 C) the longest path is 23.9 ns, so there the chip is good for about 42 MHz: run it

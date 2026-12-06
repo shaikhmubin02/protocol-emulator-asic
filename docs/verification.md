@@ -193,7 +193,10 @@ the largest of its 16 bits. Then it checks that the netlist is otherwise unchang
 92,230 wire delays are as in the file. `test_sdf_delays` measures an SRAM read in the running
 simulation and compares it with the file: 1.88 and 1.93 ns at the fast corner, 3.03 and 3.12 ns
 at the typical one and 5.08 and 5.22 ns at the slow one, as the file says to within the 10 ps the
-cell models keep time in. Without the file it measures 0 and fails.
+cell models keep time in. Without the file it measures 0 and fails. That test is there because of
+my first timed run: Icarus could not parse the SRAMs' per-bit read delays, stopped reading the
+file there without failing, and the tests passed with 12,303 of the 40,359 cells in the file
+running without delays.
 
 With the delays, all 9 tests that run at gate level pass at 50 MHz at the typical and fast
 corners, with the same replies as on the RTL (the four-protocol test also in the same 74,531
@@ -258,7 +261,7 @@ Verilator (`sim/`), and with the signed-off gate-level netlist in place of the R
 holding registers of `modbus.s` through a pseudo-terminal. The Linux kernel's own USB stack
 enumerates the chip as a keyboard through USB/IP and `vhci_hcd`: `lsusb` lists it, `usbhid` binds
 to it, and a program turns Caps Lock on through hidraw and reads back "hello from the chip". In
-that run, 197 answers came 3.50 to 3.56 bit times after the host's packet (USB allows 2 to 6.5).
+such a run every answer came 3.50 to 3.56 bit times after the host's packet (USB allows 2 to 6.5).
 All three also run on the netlist of the signing-off gds run (`make gl` in `sim/`), about five
 times slower in simulation, and each program's self-test (`pemu_sim jtag --selftest`, and the same
 for `modbus` and `usb`) gives the same results on both, cycle counts included.

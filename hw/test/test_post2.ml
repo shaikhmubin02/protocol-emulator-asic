@@ -266,7 +266,7 @@ let mb_requests =
    [slot] cycles: prints each reply and its timing, and fails if a reply comes sooner than t3.5
    after its request or has a gap longer than t1.5, or if the client's next request would come
    sooner than t3.5 after the reply *)
-let modbus_run ?record ~rate ~unit ~t35_us ~t15_us ~slot requests =
+let modbus_run ?record ?(gaps = []) ~rate ~unit ~t35_us ~t15_us ~slot requests =
   let bt = bit_of rate in
   let char = 11. *. bt in
   let us cycles = cycles *. 0.02 in
@@ -275,7 +275,19 @@ let modbus_run ?record ~rate ~unit ~t35_us ~t15_us ~slot requests =
   let regs = Modbus_node.Registers.create () in
   let starts = List.mapi requests ~f:(fun i _ -> 2000 + (i * slot)) in
   let cycles = 2000 + (List.length requests * slot) in
-  let client = Modbus_node.client_line ~bit:bt (List.zip_exn starts (List.map requests ~f:snd)) ~cycles in
+  (* [gaps]: a request sent with a silence of so many cycles after its first k characters *)
+  let gap_of what = List.Assoc.find gaps what ~equal:String.equal in
+  let client =
+    Modbus_node.client_line ~bit:bt
+      (List.concat_map (List.zip_exn starts requests) ~f:(fun (at, (what, req)) ->
+         match gap_of what with
+         | None -> [ at, req ]
+         | Some (k, g) ->
+           [ at, List.take req k
+           ; at + Float.iround_nearest_exn ((Float.of_int k *. char) +. g), List.drop req k
+           ]))
+      ~cycles
+  in
   let to_chip = Queue.of_list [ fst rate; snd rate; 1; unit ] in
   let bus = Array.create ~len:cycles 1
   and de = Array.create ~len:cycles 0 in
@@ -293,6 +305,11 @@ let modbus_run ?record ~rate ~unit ~t35_us ~t15_us ~slot requests =
       if w land 0xFF00 = 0x0100
       then pdu := !pdu @ [ w land 0xFF ]
       else (
+        (* the host note allows 0x8000 (a good frame) or 0x2000 (drop it), 0x4000 added for a
+           broadcast, each with the number of bytes passed on *)
+        if (not (List.mem [ 0x8000; 0x2000 ] (w land 0xB000) ~equal:Int.equal))
+           || w land 0x0FFF <> List.length !pdu
+        then raise_s [%message "a word the host note does not allow" (w : Int.Hex.t) (List.length !pdu : int)];
         if w land 0x8000 <> 0
         then (
           let reply = Modbus_node.Registers.answer regs !pdu in
@@ -302,7 +319,11 @@ let modbus_run ?record ~rate ~unit ~t35_us ~t15_us ~slot requests =
   let chars = Modbus_node.read ~bit:bt bus in
   let frames = ref [] in
   List.iter (List.zip_exn requests starts) ~f:(fun ((what, req), at) ->
-    let req_end = Float.of_int at +. (Float.of_int (List.length req) *. char) in
+    let req_end =
+      Float.of_int at
+      +. (Float.of_int (List.length req) *. char)
+      +. Option.value_map (gap_of what) ~default:0. ~f:snd
+    in
     let reply =
       List.filter chars ~f:(fun (c, _, _) ->
         Float.(of_int c > req_end) && c < at + slot)
@@ -386,6 +407,58 @@ let%expect_test "modbus.s: at 19200 bit/s, where t3.5 and t1.5 are 3.5 and 1.5 c
     read registers 0 and 1         01 03 04 10 00 10 01 32 f3, CRC good, parity good
                                    2.408 ms after the request; gaps up to 0 us; driver on 1.0 bit before, off 0.0 bit after
     a request for server 2         no reply
+    registers 0 to 5: 1000 1001 1002 1003 1004 1005
+    |}]
+;;
+
+(* "Modbus over serial line" V1.02, 2.5.1.1: "If a silent interval of more than 1.5 character
+   times occurs between two characters, the message frame is declared incomplete and should be
+   discarded by the receiver." The cases: a request to read registers 0 and 1 with a silence
+   after its third character one bit shorter than t1.5, then one bit longer; the same request
+   followed half a character before t3.5 by a request to write register 1 (one incomplete frame, so neither is
+   done); then a frame of two bytes, too short to be a request, and a good request after it. *)
+let mb_gap_run ~rate ~unit ~t35_us ~t15_us ~slot =
+  let bt = bit_of rate
+  and t15 = t15_us *. 50.
+  and t35 = t35_us *. 50. in
+  let read01 = Modbus_node.with_crc [ 0x01; 0x03; 0x00; 0x00; 0x00; 0x02 ]
+  and write1 = Modbus_node.with_crc [ 0x01; 0x06; 0x00; 0x01; 0x12; 0x34 ] in
+  let cases =
+    [ "silence t1.5 less a bit", read01, Some (3, t15 -. bt)
+    ; "silence t1.5 and a bit", read01, Some (3, t15 +. bt)
+    ; "a write too soon after it", read01 @ write1, Some (8, t35 -. (5.5 *. bt))
+    ; "two bytes only", [ 0x01; 0x03 ], None
+    ; "a request after them", read01, None
+    ]
+  in
+  let _ =
+    modbus_run ~rate ~unit ~t35_us ~t15_us ~slot
+      ~gaps:(List.filter_map cases ~f:(fun (what, _, g) -> Option.map g ~f:(fun g -> what, g)))
+      (List.map cases ~f:(fun (what, req, _) -> what, req))
+  in
+  ()
+;;
+
+let%expect_test "modbus.s: a frame with a silence longer than t1.5 inside it is dropped, at 115200 and 19200 bit/s" =
+  mb_gap_run ~rate:(434, 7) ~unit:12_500 ~t35_us:1750. ~t15_us:750. ~slot:375_000;
+  let char_us = 11e6 /. 19200. in
+  mb_gap_run ~rate:(2604, 43) ~unit:14_323 ~t35_us:(3.5 *. char_us) ~t15_us:(1.5 *. char_us) ~slot:812_500;
+  [%expect {|
+    silence t1.5 less a bit        01 03 04 10 00 10 01 32 f3, CRC good, parity good
+                                   1.823 ms after the request; gaps up to 0 us; driver on 1.0 bit before, off 0.0 bit after
+    silence t1.5 and a bit         no reply
+    a write too soon after it      no reply
+    two bytes only                 no reply
+    a request after them           01 03 04 10 00 10 01 32 f3, CRC good, parity good
+                                   1.818 ms after the request; gaps up to 0 us; driver on 1.0 bit before, off 0.0 bit after
+    registers 0 to 5: 1000 1001 1002 1003 1004 1005
+    silence t1.5 less a bit        01 03 04 10 00 10 01 32 f3, CRC good, parity good
+                                   2.434 ms after the request; gaps up to 0 us; driver on 1.0 bit before, off 0.0 bit after
+    silence t1.5 and a bit         no reply
+    a write too soon after it      no reply
+    two bytes only                 no reply
+    a request after them           01 03 04 10 00 10 01 32 f3, CRC good, parity good
+                                   2.408 ms after the request; gaps up to 0 us; driver on 1.0 bit before, off 0.0 bit after
     registers 0 to 5: 1000 1001 1002 1003 1004 1005
     |}]
 ;;
