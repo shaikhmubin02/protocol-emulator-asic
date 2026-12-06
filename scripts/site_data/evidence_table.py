@@ -23,9 +23,9 @@ ASM = os.path.join(ROOT, "hw", "_build", "default", "bin", "asm.exe")
 # test_post.ml: the protocols written after the freeze; each test there runs the RTL in lockstep
 # with the model against a model of the other end, so it counts in both columns
 MODEL_TESTS = ["test_protocols.ml", "test_targets.ml", "test_ethernet.ml", "test_post.ml", "test_post2.ml",
-               "test_usb.ml", "test_planned.ml", "test_next.ml", "test_next2.ml", "test_next3.ml", "test_next4.ml", "test_next5.ml", "test_next6.ml", "test_next7.ml"]
+               "test_usb.ml", "test_planned.ml", "test_next.ml", "test_next2.ml", "test_next3.ml", "test_next4.ml", "test_next5.ml", "test_next6.ml", "test_next7.ml", "test_next8.ml", "test_next9.ml"]
 LOCKSTEP_TESTS = ["test_lockstep.ml", "test_post.ml", "test_post2.ml", "test_usb.ml", "test_planned.ml",
-                  "test_next.ml", "test_next2.ml", "test_next3.ml", "test_next4.ml", "test_next5.ml", "test_next6.ml", "test_next7.ml"]
+                  "test_next.ml", "test_next2.ml", "test_next3.ml", "test_next4.ml", "test_next5.ml", "test_next6.ml", "test_next7.ml", "test_next8.ml", "test_next9.ml"]
 DESIGNED_FOR = {"uart", "spi_master", "spi_target", "i2c_master", "i2c_target", "ws2812",
                 "onewire", "usb_tx", "usb_rx", "eth_tx", "eth_rx"}
 # recordings whose name is not a firmware's: the test that makes each one runs these programs
