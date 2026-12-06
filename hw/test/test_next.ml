@@ -1,5 +1,5 @@
 (* The protocols of docs/post-freeze/next.md, whose predictions were written before any of this
-   firmware: firmware and configuration only, on the chip as it was taped out, each run on the
+   firmware: firmware and configuration only, on the chip as it was frozen, each run on the
    engine RTL in lockstep with the model against a model of the other end written from the
    protocol's specification. *)
 open! Core

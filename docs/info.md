@@ -183,3 +183,19 @@ talk to, on a Pmod:
   tried this on hardware yet; one pad may not give the full 802.3 amplitude.
 - 10BASE-T, receiving: the pair through a transformer into a line receiver or comparator with a
   little hysteresis, whose output goes to ui[3].
+
+For the protocols added after the RTL freeze (`docs/post-freeze/results.md`), the chip's pins are
+logic level, so each bus needs its usual physical layer:
+
+- CAN, LIN, KNX TP1 and SAE J1850 VPW: the bus's transceiver (the KNX and J1850 tests model a
+  transceiver's delays); DMX512, and Modbus RTU in its usual form: an RS-485 transceiver; DALI: a
+  DALI bus interface.
+- XY2-100: RS-422 line drivers for the clock, sync and data lines.
+- The open-drain buses (PS/2, HDMI-CEC, the Commodore serial bus, STM8 SWIM, the N64 and GameCube
+  link) need pull-up resistors, on `uio` pins; PS/2 and the Commodore bus run at 5 V, so they also
+  need level shifting.
+- Other voltages need level shifting too: SDI-12 at 5 V, MIPI RFFE devices at 1.2 or 1.8 V, and
+  calipers at 1.5 V.
+- Infrared: a transistor to drive the LED when sending, and an infrared receiver module when
+  receiving.
+- The USB keyboard: the SPI host holds the descriptors.

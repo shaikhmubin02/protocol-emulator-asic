@@ -1,5 +1,5 @@
 (* More protocols of docs/post-freeze/next.md: Sony SIRC. Firmware only, on the chip as it was
-   taped out, run on the engine RTL in lockstep with the model against a receiver written from
+   frozen, run on the engine RTL in lockstep with the model against a receiver written from
    the protocol's documents. A frame repeats every 45 ms (2,250,000 cycles), so these runs are
    long. *)
 open! Core

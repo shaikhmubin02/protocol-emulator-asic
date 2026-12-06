@@ -1,5 +1,5 @@
 (* More protocols of docs/post-freeze/next.md: a digital caliper's clock-and-data output.
-   Firmware only, on the chip as it was taped out, run on the engine RTL in lockstep with the model
+   Firmware only, on the chip as it was frozen, run on the engine RTL in lockstep with the model
    against a reader written from the protocol's documents. The program stays quiet for its first
    300 ms, so this run is long (about 16 million cycles). *)
 open! Core

@@ -1,5 +1,5 @@
 (* More protocols of docs/post-freeze/next.md: the N64 and GameCube controller link. Firmware
-   only, on the chip as it was taped out, run on the engine RTL in lockstep with the model against
+   only, on the chip as it was frozen, run on the engine RTL in lockstep with the model against
    a model of the other end written from the protocol's documents. *)
 open! Core
 open Pemu

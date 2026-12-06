@@ -1,5 +1,5 @@
 (* More protocols of docs/post-freeze/next.md (test_next.ml to test_next4.ml have the first
-   ones): firmware and configuration only, on the chip as it was taped out, each run on the engine
+   ones): firmware and configuration only, on the chip as it was frozen, each run on the engine
    RTL in lockstep with the model against a model of the other end written from the protocol's
    specification. *)
 open! Core
