@@ -70,7 +70,7 @@ let crc_ref ~poly_reflected ~init bits =
 ;;
 
 (* USB-style TX line coding: bit stuffing (a 0 after six 1s) then NRZI (0 = toggle), on TX
-   ticks. Element 0 = hold (six 1s were sent), 1..6 = "the last k sent bits were 1",
+   ticks. Element 0 = hold (six 1s were sent), k = 1..6 = "the last 7 - k sent bits were 1",
    7 = NRZI line (starts high, the USB idle state). Roles: line = 7, hold = 0. *)
 let usb_tx ~n_le =
   let w = Array.create ~len:n_le empty in

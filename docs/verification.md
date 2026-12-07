@@ -336,5 +336,6 @@ proof.
   not proved.
 
 The hardware has not changed since the freeze tag `rtl-freeze-2026-11-26`;
-`bash scripts/check_freeze.sh` compares the sources, the flow settings and the regenerated Verilog
-with the tag.
+`bash scripts/check_freeze.sh` compares the hardware sources (all of `hw/src` but the models, the
+assembler and the fabric configurations, which are software), the flow settings and the
+regenerated Verilog with the tag.

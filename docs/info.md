@@ -19,7 +19,18 @@ and the like don't need them.
 
 The signed-off layout (gds run 45669465134, `tt_submission/stats/metrics.csv`) is 1724.16 by
 710.64 um, 8 by 4 tiles, with 40,848 standard cells and four SRAM macros, one 256 by 16 program
-memory per engine.
+memory per engine. That run's gds, precheck and gl_test jobs passed.
+
+Where the area goes, from the same run's metrics: the four SRAM macros are 112,508 um2 (0.11
+mm2) and the standard cells 573,632 um2, of which 139,086 um2 are the 11,051 buffers the flow
+added to meet timing. In a synthesis of `src/pemu.v` that keeps the engine module apart
+(`bash scripts/area/run.sh`: the typical-corner library, before placement, so without those
+buffers) an engine is 7,058 cells (686 flops and 312 latches among them, and its SRAM macro)
+with an area of 102,424 um2 without the macro, and the top level (host port, the debugger's
+registers and the joins between engines, pin owners, shared cycle counter and flags) is 2,123 cells and 32,013 um2: the four engines are 93% of the logic area.
+The 16,384 bits of the four program memories in the library's smallest latch
+(`sg13cmos5l_dlhrq_1`, 27.216 um2) would take 0.45 mm2, four times the SRAM macros, before any
+logic to write or read them.
 
 The chip runs at 50 MHz. Setup timing is signed off at that clock at the typical (1.2 V, 25 C)
 and fast corners, with 5.0 ns to spare at typical and 10.2 ns at fast. At the slow corner
